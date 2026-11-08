@@ -30,13 +30,82 @@ export const isRadioTrack = (track, options = {}) => {
   return false;
 };
 
-export const normalizeTrackTitle = (title = '') => String(title ?? '')
-  .normalize('NFKD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-  .replace(/\b(?:original|remix|remastered|re-mastered|live|acoustic|unplugged|cover|reprise|slowed|sped up|speed up|nightcore|radio edit|extended mix|lofi mix)\s*(?:version|mix|edit)?\s*$/i, ' ')
-  .toLowerCase()
-  .replace(/[^a-z0-9]/g, '');
+export const isLoFiOrInstrumentalTrack = (track) => {
+  if (!track) return false;
+  const title = String(track.title || '').toLowerCase();
+  const artist = String(track.artist || '').toLowerCase();
+  const album = String(track.album || '').toLowerCase();
+  const genre = String(track.genre || '').toLowerCase();
+
+  const lofiTerms = [
+    'lo-fi', 'lofi', 'chillhop', 'chill lofi', 'study beats',
+    'gaming music', 'valorant', 'synthwave', 'lofi hip hop', 'relaxing beats'
+  ];
+
+  return lofiTerms.some(term =>
+    title.includes(term) || artist.includes(term) || album.includes(term) || genre.includes(term)
+  );
+};
+
+export const LANGUAGE_CLUSTERS = {
+  hindi_belt: ['hindi', 'haryanvi', 'bhojpuri', 'rajasthani', 'urdu', 'awadhi', 'maithili'],
+  punjabi: ['punjabi'],
+  south_indian: ['tamil', 'telugu', 'kannada', 'malayalam'],
+  bengali_east: ['bengali', 'assamese', 'odia'],
+  western: ['english', 'spanish', 'french', 'german', 'italian', 'latin'],
+  korean: ['korean'],
+  japanese: ['japanese']
+};
+
+export const getLanguageCluster = (lang = '') => {
+  const clean = String(lang).toLowerCase().trim();
+  for (const [cluster, members] of Object.entries(LANGUAGE_CLUSTERS)) {
+    if (members.includes(clean)) return cluster;
+  }
+  return clean || 'unknown';
+};
+
+export const areLanguagesCompatible = (seedLang = '', candidateLang = '') => {
+  if (!seedLang || !candidateLang) return true;
+  const seedCluster = getLanguageCluster(seedLang);
+  const candCluster = getLanguageCluster(candidateLang);
+
+  if (seedCluster === candCluster) return true;
+  if ((seedCluster === 'hindi_belt' && candCluster === 'punjabi') ||
+      (seedCluster === 'punjabi' && candCluster === 'hindi_belt')) {
+    return true;
+  }
+  return false;
+};
+
+export const getCleanTrackTitleStem = (rawTitle = '') => {
+  let title = String(rawTitle ?? '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  // 1. Remove bracketed / parenthetical qualifiers: (feat. X), (From "Film"), (Duet Version), etc.
+  title = title.replace(/\s*\([^)]*\)/g, ' ');
+  title = title.replace(/\s*\[[^\]]*\]/g, ' ');
+
+  // 2. Remove common version delimiters: " - Duet Version", " - Female Version", " - Lofi Mix"
+  title = title.replace(/\s*[-–—:]\s*(?:duet|female|male|acoustic|unplugged|live|reprise|lofi|lo-fi|slowed|reverb|remix|mix|edit|version|soundtrack|film|audio).*$/i, ' ');
+
+  // 3. Handle mashups / x-overs: "Bairan X Ishq Risk"
+  const crossMatch = title.match(/^(.*?)\s+[xX×]\s+(.*)$/);
+  if (crossMatch && crossMatch[1].trim().length >= 3) {
+    title = crossMatch[1];
+  }
+
+  // 4. Strip leftover version descriptors
+  title = title.replace(/\b(?:duet|version|original|remix|remastered|re-mastered|live|acoustic|unplugged|cover|reprise|slowed|reverb|sped up|speed up|nightcore|radio edit|extended mix|lofi mix)\b/gi, ' ');
+
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+};
+
+export const normalizeTrackTitle = (title = '') => getCleanTrackTitleStem(title);
 
 export const createSingleTrackQueue = (track) => track ? [track] : [];
 
@@ -148,44 +217,57 @@ export const filterEligibleRecommendationTracks = (
   candidates,
   { queue = [], currentTrack = null, recentlyPlayed = [], skippedTracks = [] } = {}
 ) => {
-  const currentTitle = normalizeTrackTitle(currentTrack?.title);
+  const currentStem = getCleanTrackTitleStem(currentTrack?.title);
   const queuedTracks = Array.isArray(queue) ? queue : [];
   const recentTracks = Array.isArray(recentlyPlayed) ? recentlyPlayed : [];
   const skippedList = Array.isArray(skippedTracks) ? skippedTracks : [];
 
+  const allExcluded = [...queuedTracks, ...recentTracks, ...skippedList];
+  if (currentTrack) allExcluded.push(currentTrack);
+
   const excludedIds = new Set(
-    [...queuedTracks, ...recentTracks, ...skippedList]
+    allExcluded
       .flatMap(track => [track?.id, track?.saavnId])
       .filter(Boolean)
   );
 
-  const excludedTitles = new Set(
-    [...queuedTracks, ...recentTracks, ...skippedList]
-      .map(track => normalizeTrackTitle(track?.title))
+  const excludedStems = new Set(
+    allExcluded
+      .map(track => getCleanTrackTitleStem(track?.title))
       .filter(Boolean)
   );
 
-  if (currentTitle) excludedTitles.add(currentTitle);
+  if (currentStem) excludedStems.add(currentStem);
   if (currentTrack?.id) excludedIds.add(currentTrack.id);
   if (currentTrack?.saavnId) excludedIds.add(currentTrack.saavnId);
 
+  const seedLang = currentTrack?.language || '';
+  const seedIsLoFi = isRadioTrack(currentTrack) || isLoFiOrInstrumentalTrack(currentTrack);
+
   const seenBatchIds = new Set();
-  const seenBatchTitles = new Set();
+  const seenBatchStems = new Set();
 
   return (Array.isArray(candidates) ? candidates : []).filter(track => {
     if (!track || !track.id || typeof track.title !== 'string') return false;
     if (isRadioTrack(track)) return false;
 
-    const normalizedTitle = normalizeTrackTitle(track.title);
-    if (!normalizedTitle) return false;
+    // Disallow Lo-Fi / Gaming Instrumental tracks when listening to normal music
+    if (!seedIsLoFi && isLoFiOrInstrumentalTrack(track)) return false;
+
+    // Disallow conflicting language tracks when seed language is known
+    if (seedLang && track.language && !areLanguagesCompatible(seedLang, track.language)) return false;
 
     if (excludedIds.has(track.id) || (track.saavnId && excludedIds.has(track.saavnId))) return false;
-    if (excludedTitles.has(normalizedTitle)) return false;
 
-    if (seenBatchIds.has(track.id) || seenBatchTitles.has(normalizedTitle)) return false;
+    const stem = getCleanTrackTitleStem(track.title);
+    if (!stem || excludedStems.has(stem)) return false;
+
+    if (seenBatchIds.has(track.id) || (track.saavnId && seenBatchIds.has(track.saavnId))) return false;
+    if (seenBatchStems.has(stem)) return false;
 
     seenBatchIds.add(track.id);
-    seenBatchTitles.add(normalizedTitle);
+    if (track.saavnId) seenBatchIds.add(track.saavnId);
+    seenBatchStems.add(stem);
     return true;
   });
 };

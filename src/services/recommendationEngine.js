@@ -1,4 +1,11 @@
-import { isRadioTrack, normalizeTrackTitle } from './playbackUtils.js';
+import {
+  isRadioTrack,
+  normalizeTrackTitle,
+  getCleanTrackTitleStem,
+  areLanguagesCompatible,
+  isLoFiOrInstrumentalTrack,
+  getLanguageCluster
+} from './playbackUtils.js';
 
 const GENRES = {
   'hip-hop': {
@@ -69,9 +76,33 @@ const GENRES = {
   },
   folk: {
     label: 'Folk',
-    aliases: ['folk', 'singer songwriter', 'acoustic folk'],
-    searches: ['folk acoustic songs'],
-    related: ['country', 'pop']
+    aliases: ['folk', 'singer songwriter', 'acoustic folk', 'regional folk'],
+    searches: ['folk acoustic songs', 'regional folk songs'],
+    related: ['haryanvi', 'indie', 'country', 'pop']
+  },
+  haryanvi: {
+    label: 'Haryanvi',
+    aliases: ['haryanvi', 'haryana', 'ragni', 'haryanvi folk', 'haryanvi pop'],
+    searches: ['Haryanvi songs', 'Haryanvi folk songs', 'Haryanvi hits'],
+    related: ['folk', 'indie', 'bollywood', 'punjabi']
+  },
+  indie: {
+    label: 'Indie Folk / Acoustic',
+    aliases: ['indie', 'hindi indie', 'indie folk', 'independent', 'acoustic folk', 'folk pop'],
+    searches: ['Hindi indie songs', 'indie folk acoustic songs', 'acoustic indie songs'],
+    related: ['folk', 'haryanvi', 'bollywood', 'pop']
+  },
+  sufi: {
+    label: 'Sufi / Ghazal',
+    aliases: ['sufi', 'qawwali', 'ghazal', 'sufiana'],
+    searches: ['Sufi songs', 'Qawwali songs', 'Ghazal songs'],
+    related: ['bollywood', 'folk']
+  },
+  bhojpuri: {
+    label: 'Bhojpuri',
+    aliases: ['bhojpuri', 'purvanchal'],
+    searches: ['Bhojpuri songs', 'Bhojpuri hits'],
+    related: ['folk', 'haryanvi']
   },
   reggae: {
     label: 'Reggae',
@@ -87,15 +118,21 @@ const GENRES = {
   },
   bollywood: {
     label: 'Bollywood',
-    aliases: ['bollywood', 'hindi film', 'hindi soundtrack'],
+    aliases: ['bollywood', 'hindi film', 'hindi soundtrack', 'filmi'],
     searches: ['Bollywood songs', 'Hindi film songs'],
-    related: ['pop', 'r&b']
+    related: ['pop', 'r&b', 'indie']
   },
   punjabi: {
     label: 'Punjabi',
-    aliases: ['punjabi', 'bhangra'],
-    searches: ['Punjabi songs', 'Punjabi pop'],
-    related: ['hip-hop', 'pop']
+    aliases: ['punjabi', 'bhangra', 'punjabi pop'],
+    searches: ['Punjabi songs', 'Punjabi pop', 'Punjabi hits'],
+    related: ['hip-hop', 'pop', 'haryanvi']
+  },
+  'south-indian': {
+    label: 'South Indian',
+    aliases: ['tamil', 'telugu', 'kannada', 'malayalam', 'kollywood', 'tollywood'],
+    searches: ['Tamil songs', 'Telugu songs', 'Malayalam songs'],
+    related: ['bollywood', 'pop']
   },
   'k-pop': {
     label: 'K-pop',
@@ -103,6 +140,41 @@ const GENRES = {
     searches: ['K-pop songs'],
     related: ['pop', 'electronic']
   }
+};
+
+const SIMILAR_ARTISTS = {
+  // Haryanvi / Regional Folk / Indie
+  banjaare: ['Masoom Sharma', 'Renuka Panwar', 'Diler Kharkiya', 'Swati Sharma', 'Anuv Jain', 'Raju Punjabi'],
+  'masoom sharma': ['Banjaare', 'Renuka Panwar', 'Diler Kharkiya', 'Raju Punjabi'],
+  'renuka panwar': ['Banjaare', 'Masoom Sharma', 'Diler Kharkiya', 'Swati Sharma'],
+  'diler kharkiya': ['Banjaare', 'Masoom Sharma', 'Renuka Panwar', 'Gulzaar Chhaniwala'],
+  'gulzaar chhaniwala': ['Diler Kharkiya', 'Masoom Sharma', 'Banjaare'],
+  'anuv jain': ['Prateek Kuhad', 'Jasleen Royal', 'Zaeden', 'The Local Train', 'Banjaare', 'Bayaan'],
+  'prateek kuhad': ['Anuv Jain', 'Jasleen Royal', 'When Chai Met Toast', 'The Local Train'],
+  'jasleen royal': ['Anuv Jain', 'Prateek Kuhad', 'Bayaan', 'The Local Train'],
+
+  // Bollywood Romantic / Melodic
+  'arijit singh': ['Atif Aslam', 'Mohit Chauhan', 'Jubin Nautiyal', 'Shreya Ghoshal', 'KK', 'Papon', 'Pritam'],
+  'atif aslam': ['Arijit Singh', 'Mohit Chauhan', 'Mustafa Zahid', 'KK', 'Jubin Nautiyal'],
+  'mohit chauhan': ['Arijit Singh', 'Atif Aslam', 'KK', 'Papon', 'Lucky Ali'],
+  'shreya ghoshal': ['Sunidhi Chauhan', 'Arijit Singh', 'Alka Yagnik', 'Sonu Nigam', 'Shankar Mahadevan'],
+  'sonu nigam': ['Udit Narayan', 'Kumar Sanu', 'Shaan', 'Alka Yagnik', 'Kavita Krishnamurthy'],
+  'udit narayan': ['Kumar Sanu', 'Alka Yagnik', 'Sonu Nigam', 'Abhijeet Bhattacharya'],
+  'kumar sanu': ['Udit Narayan', 'Alka Yagnik', 'Sonu Nigam', 'Anuradha Paudwal'],
+  'lata mangeshkar': ['Kishore Kumar', 'Mohammed Rafi', 'Mukesh', 'Asha Bhosle'],
+  'kishore kumar': ['R.D. Burman', 'Mohammed Rafi', 'Lata Mangeshkar', 'Asha Bhosle', 'Mukesh'],
+
+  // Punjabi Pop / Bhangra
+  'ap dhillon': ['Gurinder Gill', 'Shubh', 'Diljit Dosanjh', 'Karan Aujla', 'Sidhu Moose Wala'],
+  'diljit dosanjh': ['Karan Aujla', 'AP Dhillon', 'Ammy Virk', 'Jassie Gill', 'Sidhu Moose Wala'],
+  'sidhu moose wala': ['Karan Aujla', 'Amrit Maan', 'Prem Dhillon', 'Diljit Dosanjh'],
+  'karan aujla': ['Diljit Dosanjh', 'AP Dhillon', 'Sidhu Moose Wala', 'Shubh'],
+
+  // Western Pop / Rock
+  'taylor swift': ['Olivia Rodrigo', 'Gracie Abrams', 'Sabrina Carpenter', 'Phoebe Bridgers', 'Lorde'],
+  'elvis presley': ['Chuck Berry', 'Buddy Holly', 'Johnny Cash', 'Roy Orbison'],
+  'the weeknd': ['Post Malone', 'Dua Lipa', 'Bruno Mars', 'Frank Ocean'],
+  'billie eilish': ['FINNEAS', 'Lorde', 'Olivia Rodrigo', 'Melanie Martinez']
 };
 
 const MOODS = {
@@ -187,12 +259,29 @@ const collectGenreSignals = (track, searchQuery = '') => {
   // Infer genre from track language and primary artist profile if metadata genre is empty
   if (signals.size === 0) {
     const language = String(track?.language || '').trim().toLowerCase();
-    if (language === 'hindi') addSignal(signals, 'bollywood', 'inferred');
-    else if (language === 'punjabi') addSignal(signals, 'punjabi', 'inferred');
+    if (language === 'haryanvi') {
+      addSignal(signals, 'haryanvi', 'inferred');
+      addSignal(signals, 'folk', 'inferred');
+    } else if (language === 'hindi') {
+      addSignal(signals, 'bollywood', 'inferred');
+      addSignal(signals, 'indie', 'inferred');
+    } else if (language === 'punjabi') {
+      addSignal(signals, 'punjabi', 'inferred');
+    } else if (language === 'bhojpuri' || language === 'rajasthani') {
+      addSignal(signals, 'folk', 'inferred');
+    } else if (['tamil', 'telugu', 'kannada', 'malayalam'].includes(language)) {
+      addSignal(signals, 'south-indian', 'inferred');
+    }
 
     const artistText = normalizeMusicText(track?.artist || '');
-    const isBollywoodArtist = /(?:shreya ghoshal|udit narayan|arijit singh|sonu nigam|lata mangeshkar|kishore kumar|alka yagnik|sunidhi chauhan|pritam|kumar sanu|neha kakkar|badshah|jubin nautiyal|anuv jain)/i.test(artistText);
+    const isBollywoodArtist = /(?:shreya ghoshal|udit narayan|arijit singh|sonu nigam|lata mangeshkar|kishore kumar|alka yagnik|sunidhi chauhan|pritam|kumar sanu|neha kakkar|badshah|jubin nautiyal)/i.test(artistText);
     if (isBollywoodArtist) addSignal(signals, 'bollywood', 'inferred');
+
+    const isFolkOrIndieArtist = /(?:banjaare|masoom sharma|renuka panwar|diler kharkiya|raju punjabi|gulzaar chhaniwala|anuv jain|prateek kuhad|jasleen royal|the local train|when chai met toast)/i.test(artistText);
+    if (isFolkOrIndieArtist) {
+      addSignal(signals, 'indie', 'inferred');
+      addSignal(signals, 'folk', 'inferred');
+    }
   }
 
   return [...signals.values()];
@@ -245,13 +334,24 @@ export const classifyTrackVibe = (track = {}, searchQuery = '') => {
   const moods = collectMoodSignals(track, searchQuery);
   const rawArtist = typeof track.artist === 'string' ? track.artist.trim() : '';
   const primaryArtist = rawArtist ? rawArtist.split(/[,/|;&]| feat\.? | ft\.? /i)[0].trim() : '';
+
+  let language = typeof track.language === 'string' ? track.language.trim().toLowerCase() : '';
+  if (!language) {
+    const textToCheck = `${track.title || ''} ${track.artist || ''}`;
+    if (/[\u0900-\u097F]/.test(textToCheck)) language = 'hindi';
+    else if (/[\u0A00-\u0A7F]/.test(textToCheck)) language = 'punjabi';
+    else if (/(?:banjaare|masoom sharma|renuka panwar|diler kharkiya)/i.test(textToCheck)) language = 'haryanvi';
+    else if (/(?:shreya ghoshal|arijit singh|udit narayan|sonu nigam|lata mangeshkar|kishore kumar|alka yagnik|pritam|kumar sanu)/i.test(textToCheck)) language = 'hindi';
+    else if (/(?:ap dhillon|diljit dosanjh|sidhu moose wala|karan aujla)/i.test(textToCheck)) language = 'punjabi';
+  }
+
   return {
     genres,
     moods,
     genreIds: genres.map(signal => signal.id),
     moodIds: moods.map(signal => signal.id),
     energy: inferEnergy(track, genres, moods),
-    language: typeof track.language === 'string' ? track.language.trim().toLowerCase() : '',
+    language,
     artist: rawArtist,
     primaryArtist,
     title: typeof track.title === 'string' ? track.title.trim() : '',
@@ -300,18 +400,28 @@ export const buildAutoplaySearchTiers = (context, { userPreferences = {}, recent
   const primaryMood = moodIds[0];
   const sameVibeQueries = [];
 
+  const lang = context?.language || '';
+  const langCluster = getLanguageCluster(lang);
+
+  // 1. Same Vibe / Genre Queries
   if (primaryGenre) {
     const baseTerms = genreSearchTerms(primaryGenre);
     sameVibeQueries.push(...baseTerms.slice(0, 2).map(query => makeQuery(query, genreIds, [])));
     if (primaryMood) {
       sameVibeQueries.push(makeQuery(`${GENRES[primaryGenre]?.label || primaryGenre} ${moodQuery([primaryMood])}`, genreIds, moodIds));
     }
+    if (lang && !['english', 'western'].includes(langCluster)) {
+      sameVibeQueries.push(makeQuery(`${lang} ${GENRES[primaryGenre]?.label || primaryGenre} songs`, genreIds, moodIds));
+    }
+  } else if (lang) {
+    sameVibeQueries.push(makeQuery(`${lang} songs`, [], moodIds));
   } else if (primaryMood) {
     sameVibeQueries.push(...moodSearchTerms(primaryMood).map(query => makeQuery(query, [], moodIds)));
   }
 
+  // 2. Related Genres Queries
   const relatedIds = getRelatedGenreIds(genreIds);
-  const relatedQueries = relatedIds.slice(0, 4).flatMap(id => {
+  const relatedQueries = relatedIds.slice(0, 3).flatMap(id => {
     const base = genreSearchTerms(id).slice(0, 1).map(query => makeQuery(
       primaryMood ? `${query} ${moodQuery([primaryMood])}` : query,
       [id],
@@ -320,35 +430,77 @@ export const buildAutoplaySearchTiers = (context, { userPreferences = {}, recent
     return base;
   });
 
+  // 3. Artist Style Queries
   const vibeSuffix = [
     primaryGenre ? GENRES[primaryGenre]?.label || primaryGenre : '',
     primaryMood ? moodQuery([primaryMood]) : ''
   ].filter(Boolean).join(' ');
+
+  const fallbackGenres = (userPreferences?.genres || [])
+    .map(genre => classifyTrackVibe({ genre }).genreIds[0])
+    .filter(Boolean)
+    .filter(gId => {
+      if (['hindi_belt', 'punjabi', 'south_indian'].includes(langCluster)) {
+        return ['bollywood', 'haryanvi', 'indie', 'sufi', 'bhojpuri', 'punjabi', 'south-indian'].includes(gId);
+      }
+      return true;
+    });
+
+  const queryGenres = genreIds.length ? genreIds : fallbackGenres.slice(0, 1);
+
   const artistQueries = [];
   const addArtistQuery = (artist) => {
     if (typeof artist !== 'string' || !artist.trim()) return;
     const cleanArtist = artist.trim();
-    artistQueries.push(makeQuery(`${cleanArtist} ${vibeSuffix || 'songs'}`, genreIds, moodIds));
+    artistQueries.push(makeQuery(`${cleanArtist} ${vibeSuffix || 'songs'}`, queryGenres, moodIds));
 
-    // When artist is a composite string (e.g. "Shreya Ghoshal, Udit Narayan"), also search primary artist
+    // When artist is a composite string, also search primary artist
     const parts = cleanArtist.split(/[,/|;&]+/).map(s => s.trim()).filter(Boolean);
     if (parts.length > 1 && parts[0]) {
-      artistQueries.push(makeQuery(`${parts[0]} ${vibeSuffix || 'songs'}`, genreIds, moodIds));
+      artistQueries.push(makeQuery(`${parts[0]} ${vibeSuffix || 'songs'}`, queryGenres, moodIds));
     }
   };
-  addArtistQuery(context?.artist);
-  (userPreferences?.artists || []).slice(0, 3).forEach(addArtistQuery);
-  (recentTracks || []).slice(0, 10)
-    .filter(track => track?.artist && track.artist.toLowerCase() !== context?.artist?.toLowerCase())
-    .slice(0, 2)
-    .forEach(track => addArtistQuery(track.artist));
 
-  if (!primaryGenre && !primaryMood) {
-    (userPreferences?.genres || []).slice(0, 3).forEach(genre => {
-      const signals = classifyTrackVibe({ genre });
-      const id = signals.genreIds[0];
-      if (id) artistQueries.push(makeQuery(genreSearchTerms(id)[0], [id], []));
-    });
+  addArtistQuery(context?.artist);
+
+  // Look up known similar artists in same language/genre
+  const normArtist = normalizeMusicText(context?.primaryArtist || context?.artist || '');
+  const knownSimilar = SIMILAR_ARTISTS[normArtist] || [];
+  for (const similar of knownSimilar.slice(0, 3)) {
+    addArtistQuery(similar);
+  }
+
+  // Filter external artists so unrelated languages (e.g. Elvis Presley or Valorant) never pollute Hindi/Haryanvi queues
+  const isArtistCompatible = (art = '') => {
+    const norm = normalizeMusicText(art);
+    const isWestern = /(?:elvis|presley|taylor|swift|post malone|valorant|gaming|lofi|weeknd|beatles|queen|eminem|drake|billie eilish|coldplay|maroon)/i.test(norm);
+    const isDesi = /(?:shreya|arijit|udit|sonu|lata|kishore|alka|sunidhi|pritam|kumar|neha|badshah|jubin|anuv|prateek|jasleen|banjaare|masoom|renuka|diler|raju|gulzaar|dhillon|diljit|moose|aujla|bhojpuri|shiva choudhary)/i.test(norm);
+
+    if (['hindi_belt', 'punjabi', 'south_indian'].includes(langCluster)) {
+      if (isWestern) return false;
+    }
+    if (langCluster === 'western') {
+      if (isDesi) return false;
+    }
+    return true;
+  };
+
+  (userPreferences?.artists || [])
+    .filter(isArtistCompatible)
+    .slice(0, 2)
+    .forEach(addArtistQuery);
+
+  (recentTracks || [])
+    .filter(track => track?.artist && track.artist.toLowerCase() !== context?.artist?.toLowerCase())
+    .map(track => track.artist)
+    .filter(isArtistCompatible)
+    .slice(0, 2)
+    .forEach(addArtistQuery);
+
+  if (artistQueries.length === 0 && fallbackGenres.length > 0) {
+    const fallbackGenre = fallbackGenres[0];
+    const fallbackTerms = genreSearchTerms(fallbackGenre);
+    artistQueries.push(...fallbackTerms.slice(0, 2).map(query => makeQuery(query, [fallbackGenre], moodIds)));
   }
 
   return [
@@ -376,7 +528,7 @@ export const scoreRecommendationCandidate = (track, context, {
   likedTracks = [],
   recentTracks = []
 } = {}) => {
-  // Unrelated Radio stations must never score or be recommended for normal music
+  // 1. Unrelated Radio stations must never score or enter normal music queues
   if (!isRadioTrack(context) && isRadioTrack(track)) {
     return {
       track,
@@ -390,11 +542,108 @@ export const scoreRecommendationCandidate = (track, context, {
       genreConflict: true,
       moodConflict: true,
       hasVibeMatch: false,
+      languageConflict: false,
+      isLoFiConflict: true,
+      isDuplicateStem: false,
       verifiedGenreMatch: false,
       verifiedMoodMatch: false
     };
   }
+
+  // 2. Lo-Fi / Gaming Instrumental segregation
+  const seedIsLoFi = isRadioTrack(context) || isLoFiOrInstrumentalTrack(context);
+  const candIsLoFi = isRadioTrack(track) || isLoFiOrInstrumentalTrack(track);
+  if (!seedIsLoFi && candIsLoFi) {
+    return {
+      track,
+      score: -1000,
+      genreMatch: false,
+      relatedGenreMatch: false,
+      moodMatch: false,
+      queryGenreMatch: false,
+      queryMoodMatch: false,
+      artistMatch: false,
+      genreConflict: true,
+      moodConflict: false,
+      hasVibeMatch: false,
+      languageConflict: false,
+      isLoFiConflict: true,
+      isDuplicateStem: false,
+      verifiedGenreMatch: false,
+      verifiedMoodMatch: false
+    };
+  }
+  if (seedIsLoFi && !candIsLoFi) {
+    return {
+      track,
+      score: -1000,
+      genreMatch: false,
+      relatedGenreMatch: false,
+      moodMatch: false,
+      queryGenreMatch: false,
+      queryMoodMatch: false,
+      artistMatch: false,
+      genreConflict: true,
+      moodConflict: false,
+      hasVibeMatch: false,
+      languageConflict: false,
+      isLoFiConflict: true,
+      isDuplicateStem: false,
+      verifiedGenreMatch: false,
+      verifiedMoodMatch: false
+    };
+  }
+
+  // 3. Language Compatibility Gating: Incompatible language clusters are immediately rejected
+  const seedLang = context?.language || '';
   const candidate = classifyTrackVibe(track);
+  const candLang = candidate.language || track?.language || '';
+
+  if (seedLang && candLang && !areLanguagesCompatible(seedLang, candLang)) {
+    return {
+      track,
+      score: -1000,
+      genreMatch: false,
+      relatedGenreMatch: false,
+      moodMatch: false,
+      queryGenreMatch: false,
+      queryMoodMatch: false,
+      artistMatch: false,
+      genreConflict: true,
+      moodConflict: false,
+      hasVibeMatch: false,
+      languageConflict: true,
+      isLoFiConflict: false,
+      isDuplicateStem: false,
+      verifiedGenreMatch: false,
+      verifiedMoodMatch: false
+    };
+  }
+
+  // 4. Duplicate Title Stem Check
+  const seedStem = getCleanTrackTitleStem(context?.title);
+  const candStem = getCleanTrackTitleStem(track?.title);
+  if (seedStem && candStem && seedStem === candStem) {
+    return {
+      track,
+      score: -1000,
+      genreMatch: false,
+      relatedGenreMatch: false,
+      moodMatch: false,
+      queryGenreMatch: false,
+      queryMoodMatch: false,
+      artistMatch: false,
+      genreConflict: false,
+      moodConflict: false,
+      hasVibeMatch: false,
+      languageConflict: false,
+      isLoFiConflict: false,
+      isDuplicateStem: true,
+      verifiedGenreMatch: false,
+      verifiedMoodMatch: false
+    };
+  }
+
   const targetGenres = context?.genreIds || context?.genres?.map(signal => signal.id) || [];
   const targetMoods = context?.moodIds || context?.moods?.map(signal => signal.id) || [];
   const targetGenreSignals = context?.genres || [];
@@ -408,6 +657,7 @@ export const scoreRecommendationCandidate = (track, context, {
   let moodConflict = false;
   const artistMatch = artistMatches(context?.artist, track?.artist);
 
+  // Genre Matching
   for (const target of targetGenres) {
     const targetSignal = targetGenreSignals.find(signal => signal.id === target);
     for (const found of candidate.genres) {
@@ -421,6 +671,7 @@ export const scoreRecommendationCandidate = (track, context, {
     }
   }
 
+  // Mood Matching
   for (const target of targetMoods) {
     const targetSignal = targetMoodSignals.find(signal => signal.id === target);
     const found = candidate.moods.find(signal => signal.id === target);
@@ -433,6 +684,7 @@ export const scoreRecommendationCandidate = (track, context, {
     }
   }
 
+  // Query Genre/Mood Match
   const queryGenreIds = retrievedFor.genreIds || [];
   for (const target of targetGenres) {
     if (queryGenreIds.includes(target)) {
@@ -444,8 +696,6 @@ export const scoreRecommendationCandidate = (track, context, {
     }
   }
   if (targetGenres.length === 0 && queryGenreIds.length > 0) {
-    // With no reliable seed genre, a user-selected genre search can anchor
-    // recommendations without pretending that the seed itself was classified.
     queryGenreMatch = true;
     score += 20;
   }
@@ -455,16 +705,21 @@ export const scoreRecommendationCandidate = (track, context, {
   }
 
   const genreConflict = targetGenres.length > 0 && candidate.genres.length > 0 && !genreMatch && !relatedGenreMatch;
-  if (genreConflict) score -= 25;
-  if (artistMatch) score += 20;
-  if (context?.album && candidate.album && normalizeMusicText(context.album) === normalizeMusicText(candidate.album)) score += 6;
+  if (genreConflict) score -= 35;
+  if (artistMatch) score += 40;
+  if (context?.album && candidate.album && normalizeMusicText(context.album) === normalizeMusicText(candidate.album)) score += 8;
+
+  // Language Matching Bonus / Penalty
+  if (seedLang && candLang) {
+    if (seedLang === candLang) score += 35;
+    else if (areLanguagesCompatible(seedLang, candLang)) score += 20;
+    else score -= 100;
+  }
 
   if (context?.energy?.level && context.energy.level !== 'unknown' && candidate.energy.level !== 'unknown') {
     if (context.energy.level === candidate.energy.level) score += 12;
     else if ((context.energy.level === 'high' && candidate.energy.level === 'low') || (context.energy.level === 'low' && candidate.energy.level === 'high')) score -= 12;
   }
-
-  if (context?.language && candidate.language) score += context.language === candidate.language ? 8 : -8;
 
   const preferenceVibe = classifyTrackVibe({ genres: userPreferences?.genres || [] });
   if (preferenceVibe.genreIds.some(id => candidate.genreIds.includes(id))) score += 7;
@@ -488,6 +743,9 @@ export const scoreRecommendationCandidate = (track, context, {
     genreConflict,
     moodConflict,
     hasVibeMatch,
+    languageConflict: false,
+    isLoFiConflict: false,
+    isDuplicateStem: false,
     verifiedGenreMatch: genreMatch && candidate.genres.some(signal => signal.source === 'metadata'),
     verifiedMoodMatch: moodMatch && candidate.moods.some(signal => signal.source === 'metadata')
   };
@@ -498,21 +756,35 @@ export const rankRecommendationCandidates = (candidates, context, options = {}) 
     ...(options.excludedTracks || []),
     ...(options.skippedTracks || [])
   ];
-  const excludedIds = new Set(excludedTracks.map(track => track?.id).filter(Boolean));
-  const excludedTitles = new Set([
-    context?.title,
-    ...excludedTracks.map(track => track?.title)
-  ].map(normalizeTrackTitle).filter(Boolean));
+  const excludedIds = new Set(
+    excludedTracks.flatMap(track => [track?.id, track?.saavnId]).filter(Boolean)
+  );
+  if (context?.id) excludedIds.add(context.id);
+  if (context?.saavnId) excludedIds.add(context.saavnId);
+
+  const excludedStems = new Set(
+    [context?.title, ...excludedTracks.map(track => track?.title)]
+      .map(getCleanTrackTitleStem)
+      .filter(Boolean)
+  );
+
+  const seedLang = context?.language || '';
+  const seedIsLoFi = isRadioTrack(context) || isLoFiOrInstrumentalTrack(context);
+
   const ranked = (Array.isArray(candidates) ? candidates : [])
     .map(entry => entry?.track ? entry : { track: entry, retrievedFor: {} })
-    .filter(({ track }) => Boolean(
-      track?.id &&
-      typeof track.title === 'string' &&
-      track.title.trim() &&
-      !excludedIds.has(track.id) &&
-      !excludedTitles.has(normalizeTrackTitle(track.title)) &&
-      (isRadioTrack(context) || !isRadioTrack(track))
-    ))
+    .filter(({ track }) => {
+      if (!track || !track.id || typeof track.title !== 'string' || !track.title.trim()) return false;
+      if (isRadioTrack(context) === false && isRadioTrack(track)) return false;
+      if (!seedIsLoFi && isLoFiOrInstrumentalTrack(track)) return false;
+      if (seedLang && track.language && !areLanguagesCompatible(seedLang, track.language)) return false;
+
+      if (excludedIds.has(track.id) || (track.saavnId && excludedIds.has(track.saavnId))) return false;
+      const stem = getCleanTrackTitleStem(track.title);
+      if (!stem || excludedStems.has(stem)) return false;
+
+      return true;
+    })
     .map(entry => ({
       ...scoreRecommendationCandidate(entry.track, context, { ...options, retrievedFor: entry.retrievedFor }),
       retrievedFor: entry.retrievedFor
@@ -521,12 +793,15 @@ export const rankRecommendationCandidates = (candidates, context, options = {}) 
 
   const unique = [];
   const seenIds = new Set();
-  const seenTitles = new Set();
+  const seenStems = new Set();
   for (const result of ranked) {
-    const title = normalizeTrackTitle(result.track.title);
-    if (seenIds.has(result.track.id) || seenTitles.has(title)) continue;
+    const stem = getCleanTrackTitleStem(result.track.title);
+    if (seenIds.has(result.track.id) || (result.track.saavnId && seenIds.has(result.track.saavnId))) continue;
+    if (stem && seenStems.has(stem)) continue;
+
     seenIds.add(result.track.id);
-    seenTitles.add(title);
+    if (result.track.saavnId) seenIds.add(result.track.saavnId);
+    if (stem) seenStems.add(stem);
     unique.push(result);
   }
   return unique;
@@ -535,13 +810,13 @@ export const rankRecommendationCandidates = (candidates, context, options = {}) 
 export const selectRecommendationForTier = (ranked, tierId, context) => {
   const hasStrongVibe = Boolean(context?.genreIds?.length || context?.moodIds?.length || context?.genres?.length || context?.moods?.length);
   return (ranked || []).find(result => {
-    if (result.genreConflict || result.moodConflict) return false;
-    if (tierId === 'same-vibe') return result.score >= 28 && result.hasVibeMatch;
-    if (tierId === 'related-genres') return result.score >= 22 && (result.genreMatch || result.relatedGenreMatch || result.moodMatch || result.queryGenreMatch || result.queryMoodMatch);
-    if (tierId === 'artist-style') return result.score >= (hasStrongVibe ? 27 : 12) && (result.hasVibeMatch || result.genreMatch || result.moodMatch || result.artistMatch || (!hasStrongVibe && result.score >= 12));
+    if (result.genreConflict || result.moodConflict || result.languageConflict || result.isLoFiConflict || result.isDuplicateStem) return false;
+    if (tierId === 'same-vibe') return result.score >= 35 && result.hasVibeMatch;
+    if (tierId === 'related-genres') return result.score >= 28 && (result.genreMatch || result.relatedGenreMatch);
+    if (tierId === 'artist-style') return result.score >= (hasStrongVibe ? 28 : 25) && (result.artistMatch || result.hasVibeMatch);
     if (tierId === 'broader') return hasStrongVibe
-      ? result.verifiedGenreMatch || result.verifiedMoodMatch || result.relatedGenreMatch
-      : result.score >= 10;
+      ? (result.verifiedGenreMatch || result.verifiedMoodMatch || result.relatedGenreMatch) && result.score >= 25
+      : result.score >= 25;
     return false;
   }) || null;
 };

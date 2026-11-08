@@ -154,3 +154,143 @@ test('empty recommendations and API-failure-shaped results safely produce no aut
   assert.deepEqual(getRealPlayableSaavnTracks(null), []);
   assert.deepEqual(getRealPlayableSaavnTracks({ source: 'saavn_cdn', results: null }), []);
 });
+
+test('Bairan by Banjaare prioritizes Haryanvi/folk indie and strictly rejects Elvis Presley and Valorant Lo-Fi', () => {
+  const seedTrack = {
+    id: 'seed-bairan',
+    title: 'Bairan',
+    artist: 'Banjaare',
+    language: 'haryanvi',
+    genre: 'Haryanvi'
+  };
+  const context = createRecommendationContext(seedTrack);
+
+  const candidates = [
+    {
+      id: 'banjaare-barsaat',
+      title: 'Barsaat',
+      artist: 'Banjaare, Roni',
+      language: 'haryanvi',
+      genre: 'Haryanvi',
+      audioUrl: 'https://audio.test/barsaat.mp4'
+    },
+    {
+      id: 'masoom-sharma-hit',
+      title: 'Kothe Chad Lalkaru',
+      artist: 'Masoom Sharma',
+      language: 'haryanvi',
+      genre: 'Haryanvi',
+      audioUrl: 'https://audio.test/masoom.mp4'
+    },
+    {
+      id: 'renuka-panwar-hit',
+      title: '52 Gaj Ka Daman',
+      artist: 'Renuka Panwar',
+      language: 'haryanvi',
+      genre: 'Haryanvi',
+      audioUrl: 'https://audio.test/52gaj.mp4'
+    },
+    {
+      id: 'elvis-presley-love',
+      title: "Can't Help Falling in Love",
+      artist: 'Elvis Presley',
+      language: 'english',
+      genre: 'Vintage Love Songs',
+      audioUrl: 'https://audio.test/elvis.mp4'
+    },
+    {
+      id: 'valorant-lofi-1',
+      title: 'Lo Fi Chillhop Beats',
+      artist: 'Valorant Gaming Music',
+      language: 'english',
+      genre: 'Lo-Fi Chillhop',
+      audioUrl: 'https://audio.test/lofi1.mp4'
+    },
+    {
+      id: 'valorant-lofi-2',
+      title: 'Chill Lo Fi Chill',
+      artist: 'Valorant Gaming Music',
+      language: 'english',
+      genre: 'Lofi Hip Hop',
+      audioUrl: 'https://audio.test/lofi2.mp4'
+    },
+    {
+      id: 'lofi-hiphop-beats',
+      title: 'Lo Fi (Chillhop Beats)',
+      artist: 'Lofi Hip Hop',
+      language: 'english',
+      genre: 'Chillhop',
+      audioUrl: 'https://audio.test/lofi3.mp4'
+    }
+  ];
+
+  const ranked = rankRecommendationCandidates(candidates, context);
+
+  // Elvis and Lo-Fi tracks must NOT be in the valid ranked list
+  const rankedIds = ranked.map(r => r.track.id);
+  assert.ok(rankedIds.includes('banjaare-barsaat'));
+  assert.ok(rankedIds.includes('masoom-sharma-hit'));
+  assert.ok(rankedIds.includes('renuka-panwar-hit'));
+  assert.ok(!rankedIds.includes('elvis-presley-love'), 'Elvis Presley must be rejected from Haryanvi seed');
+  assert.ok(!rankedIds.includes('valorant-lofi-1'), 'Valorant Lo-Fi 1 must be rejected from normal music seed');
+  assert.ok(!rankedIds.includes('valorant-lofi-2'), 'Valorant Lo-Fi 2 must be rejected from normal music seed');
+  assert.ok(!rankedIds.includes('lofi-hiphop-beats'), 'Lo Fi beats must be rejected from normal music seed');
+
+  // Verify tier selection selects Banjaare / Masoom Sharma / Renuka Panwar and never Elvis or Lo-Fi
+  const selectedSameVibe = selectRecommendationForTier(ranked, 'same-vibe', context);
+  assert.ok(selectedSameVibe);
+  assert.equal(selectedSameVibe.track.id, 'banjaare-barsaat');
+
+  const selectedArtist = selectRecommendationForTier(ranked, 'artist-style', context);
+  assert.ok(selectedArtist);
+  assert.ok(['banjaare-barsaat', 'masoom-sharma-hit'].includes(selectedArtist.track.id));
+});
+
+test('Bairan duplicates and variants (Duet, Mashups, Crossovers) are strictly excluded from recommendations', () => {
+  const seedTrack = {
+    id: 'seed-bairan',
+    title: 'Bairan',
+    artist: 'Banjaare',
+    language: 'haryanvi'
+  };
+  const context = createRecommendationContext(seedTrack);
+
+  const variantCandidates = [
+    {
+      id: 'bairan-duet',
+      title: 'Bairan – Duet Version',
+      artist: 'Simiran Kaur Dhadli, Banjaare',
+      language: 'haryanvi',
+      audioUrl: 'https://audio.test/duet.mp4'
+    },
+    {
+      id: 'bairan-mashup',
+      title: 'Bairan X Ishq Risk',
+      artist: 'Banjaare, VDJ Fly',
+      language: 'haryanvi',
+      audioUrl: 'https://audio.test/mashup.mp4'
+    },
+    {
+      id: 'bairan-lofi-mix',
+      title: 'Bairan (Lofi Mix)',
+      artist: 'Banjaare',
+      language: 'haryanvi',
+      audioUrl: 'https://audio.test/lofi-mix.mp4'
+    },
+    {
+      id: 'haaye-re',
+      title: 'Haaye Re',
+      artist: 'Banjaare, Swati Sharma',
+      language: 'haryanvi',
+      audioUrl: 'https://audio.test/haaye-re.mp4'
+    }
+  ];
+
+  const ranked = rankRecommendationCandidates(variantCandidates, context);
+  const rankedIds = ranked.map(r => r.track.id);
+
+  assert.ok(!rankedIds.includes('bairan-duet'), 'Bairan – Duet Version must be excluded as duplicate stem');
+  assert.ok(!rankedIds.includes('bairan-mashup'), 'Bairan X Ishq Risk must be excluded as duplicate stem');
+  assert.ok(!rankedIds.includes('bairan-lofi-mix'), 'Bairan (Lofi Mix) must be excluded as duplicate stem');
+  assert.ok(rankedIds.includes('haaye-re'), 'Haaye Re by Banjaare must be accepted');
+});

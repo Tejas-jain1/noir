@@ -5,16 +5,9 @@ import {
   getUpcomingQueueCount,
   shouldReplenishQueue,
   filterEligibleRecommendationTracks,
-  appendQueueTrack,
   getNextQueuedTrack,
   isRadioTrack
 } from '../src/services/playbackUtils.js';
-
-import {
-  createRecommendationContext,
-  rankRecommendationCandidates,
-  buildAutoplaySearchTiers
-} from '../src/services/recommendationEngine.js';
 
 test('getUpcomingQueueCount calculates remaining upcoming tracks correctly', () => {
   const queue = [
@@ -251,4 +244,67 @@ test('Continuous queue stops replenishing when Autoplay is turned OFF', () => {
   queueIndex = 2;
   assert.equal(getUpcomingQueueCount(queue, queueIndex), 0);
   assert.equal(shouldReplenishQueue({ queue, queueIndex, targetBuffer, autoplayEnabled: false, isRadio: false }), false);
+});
+
+test('Continuous queue keeps queue smaller when only irrelevant tracks exist, avoiding Elvis and Lo-Fi injection', () => {
+  const currentTrack = {
+    id: 'seed-bairan',
+    title: 'Bairan',
+    artist: 'Banjaare',
+    language: 'haryanvi',
+    genre: 'Haryanvi'
+  };
+
+  let queue = [
+    currentTrack,
+    { id: 'track_2', title: 'Haaye Re', artist: 'Banjaare', language: 'haryanvi' }
+  ];
+  let queueIndex = 0;
+  const targetBuffer = 5;
+
+  assert.equal(shouldReplenishQueue({ queue, queueIndex, targetBuffer, autoplayEnabled: true, isRadio: false }), true);
+
+  // Simulated API search returns a mix containing Elvis, Valorant Lo-Fi, and Bairan variants
+  const apiResults = [
+    { id: 'elvis', title: "Can't Help Falling in Love", artist: 'Elvis Presley', language: 'english' },
+    { id: 'lofi_1', title: 'Lo Fi Chillhop Beats', artist: 'Valorant Gaming Music', language: 'english' },
+    { id: 'bairan_duet', title: 'Bairan – Duet Version', artist: 'Simiran Kaur Dhadli', language: 'haryanvi' },
+    { id: 'bairan_mashup', title: 'Bairan X Ishq Risk', artist: 'VDJ Fly', language: 'haryanvi' }
+  ];
+
+  // Candidates filtered through relevance gating
+  const eligible = filterEligibleRecommendationTracks(apiResults, {
+    queue,
+    currentTrack,
+    recentlyPlayed: []
+  });
+
+  // None of the irrelevant/duplicate tracks are eligible
+  assert.equal(eligible.length, 0);
+
+  // Queue must NOT be padded with random music; it stays clean and smaller
+  if (eligible.length > 0) {
+    queue = [...queue, ...eligible];
+  }
+
+  assert.equal(queue.length, 2);
+  assert.deepEqual(queue.map(t => t.id), ['seed-bairan', 'track_2']);
+
+  // When relevant tracks arrive, they are safely appended
+  const relevantApiResults = [
+    { id: 'barsaat', title: 'Barsaat', artist: 'Banjaare, Roni', language: 'haryanvi' },
+    { id: '52gaj', title: '52 Gaj Ka Daman', artist: 'Renuka Panwar', language: 'haryanvi' }
+  ];
+
+  const relevantEligible = filterEligibleRecommendationTracks(relevantApiResults, {
+    queue,
+    currentTrack,
+    recentlyPlayed: []
+  });
+
+  assert.equal(relevantEligible.length, 2);
+  queue = [...queue, ...relevantEligible];
+
+  assert.equal(queue.length, 4);
+  assert.deepEqual(queue.map(t => t.id), ['seed-bairan', 'track_2', 'barsaat', '52gaj']);
 });

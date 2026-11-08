@@ -30,7 +30,8 @@ import {
   getUpcomingQueueCount,
   shouldReplenishQueue,
   filterEligibleRecommendationTracks,
-  normalizeTrackTitle
+  normalizeTrackTitle,
+  getCleanTrackTitleStem
 } from '../services/playbackUtils';
 
 // Module-level cache for resolved CDN audio URLs to guarantee immediate lookup during background transitions
@@ -522,7 +523,9 @@ export function PlayerProvider({ children }) {
       const realTrending = (trending || []).filter(track => track?.source === 'saavn_cdn' && track.audioUrl && (isSeedRadio || !isRadioTrack(track)));
       const rankedTrending = rankRecommendationCandidates(realTrending, context, rankingOptions);
       const selectedTrending = selectRecommendationForTier(rankedTrending, 'broader', context);
-      if (selectedTrending) return playRecommendation(selectedTrending.track, 'trending fallback');
+      if (selectedTrending && selectedTrending.score >= 25 && !selectedTrending.genreConflict && !selectedTrending.languageConflict && !selectedTrending.isLoFiConflict) {
+        return playRecommendation(selectedTrending.track, 'trending fallback');
+      }
     } catch (err) {
       console.warn('Failed to fetch trending autoplay recommendation:', err);
     }
@@ -876,8 +879,8 @@ export function PlayerProvider({ children }) {
           if (!isCancelled && toAdd.length > 0) {
             setQueue(prev => {
               const existingIds = new Set(prev.flatMap(t => [t.id, t.saavnId]).filter(Boolean));
-              const existingTitles = new Set(prev.map(t => normalizeTrackTitle(t.title)).filter(Boolean));
-              const uniqueToAdd = toAdd.filter(t => !existingIds.has(t.id) && !existingTitles.has(normalizeTrackTitle(t.title)));
+              const existingStems = new Set(prev.map(t => getCleanTrackTitleStem(t.title)).filter(Boolean));
+              const uniqueToAdd = toAdd.filter(t => !existingIds.has(t.id) && !existingStems.has(getCleanTrackTitleStem(t.title)));
               return uniqueToAdd.length > 0 ? [...prev, ...uniqueToAdd] : prev;
             });
             replenishFailCountRef.current = 0;
@@ -913,7 +916,9 @@ export function PlayerProvider({ children }) {
         });
 
         const eligible = filterEligibleRecommendationTracks(
-          ranked.filter(r => r.score > 0 && !isRadioTrack(r.track)).map(r => r.track),
+          ranked
+            .filter(r => r.score >= 25 && !r.genreConflict && !r.moodConflict && !r.languageConflict && !r.isLoFiConflict && !isRadioTrack(r.track))
+            .map(r => r.track),
           { queue, currentTrack, recentlyPlayed, skippedTracks: skipped }
         );
 
@@ -923,8 +928,8 @@ export function PlayerProvider({ children }) {
           if (!isCancelled && toAdd.length > 0) {
             setQueue(prev => {
               const existingIds = new Set(prev.flatMap(t => [t.id, t.saavnId]).filter(Boolean));
-              const existingTitles = new Set(prev.map(t => normalizeTrackTitle(t.title)).filter(Boolean));
-              const uniqueToAdd = toAdd.filter(t => !existingIds.has(t.id) && !existingTitles.has(normalizeTrackTitle(t.title)));
+              const existingStems = new Set(prev.map(t => getCleanTrackTitleStem(t.title)).filter(Boolean));
+              const uniqueToAdd = toAdd.filter(t => !existingIds.has(t.id) && !existingStems.has(getCleanTrackTitleStem(t.title)));
               return uniqueToAdd.length > 0 ? [...prev, ...uniqueToAdd] : prev;
             });
             replenishFailCountRef.current = 0;
