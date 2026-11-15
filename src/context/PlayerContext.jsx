@@ -206,6 +206,13 @@ export function PlayerProvider({ children }) {
 
   // Handle Audio Error: immediate microtask recovery prevents frozen setTimeout on locked mobile devices
   const handleAudioError = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio && audio.crossOrigin) {
+      audio.removeAttribute('crossorigin');
+      audio.load();
+      audio.play().catch(() => {});
+      return;
+    }
     setIsBuffering(false);
     isTransitioningTrackRef.current = false;
     const track = stateRef.current.currentTrack;
@@ -1131,6 +1138,7 @@ export function PlayerProvider({ children }) {
   return (
     <PlayerContext.Provider
       value={{
+        audioRef,
         currentTrack,
         isPlaying,
         isBuffering,
@@ -1176,6 +1184,7 @@ export function PlayerProvider({ children }) {
       <audio
         ref={audioRef}
         id="noir-audio-element"
+        crossOrigin="anonymous"
         preload="auto"
         style={{ display: 'none' }}
         onTimeUpdate={(e) => {

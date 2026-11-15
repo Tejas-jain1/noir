@@ -1460,6 +1460,37 @@
   animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.ambient-backdrop-colors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition: background 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: background;
+}
+
+/* Full-Screen Ambient Bias Backlighting (TV / Monitor Ambilight) */
+.ambient-bias-lighting-container {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.ambient-bias-lighting-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  filter: blur(36px);
+  transform: translateZ(0);
+}
+
 .ambient-lyrics-column::-webkit-scrollbar {
   display: none;
 }

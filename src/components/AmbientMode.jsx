@@ -24,11 +24,16 @@ import {
   ListPlus,
   ListMusic,
   Share2,
-  ArrowLeft
+  ArrowLeft,
+  Sparkles
 } from 'lucide-react';
+import { extractArtworkPalette, getDeterministicPalette } from '../services/ambientColorService';
+import { initAudioVisualizer, resumeAudioVisualizer, resetAudioMetrics } from '../services/ambientAudioVisualizer';
+import AmbientBeatLighting from './AmbientBeatLighting';
 
 export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
   const {
+    audioRef,
     currentTrack,
     isPlaying,
     currentTime,
@@ -53,6 +58,17 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
 
   const { isLiked, toggleLike, showToast } = useLibrary();
 
+  const [palette, setPalette] = useState(() =>
+    getDeterministicPalette(currentTrack?.title, currentTrack?.artist)
+  );
+  const [lightingEnabled, setLightingEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('noir_ambient_lighting') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubValue, setScrubValue] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -63,6 +79,31 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
   const activeLineRef = useRef(null);
   const hideControlsTimerRef = useRef(null);
   const menuRef = useRef(null);
+
+  // Initialize Audio Visualizer when Ambient Mode opens
+  useEffect(() => {
+    if (!isOpen) return;
+    initAudioVisualizer(audioRef?.current);
+    resumeAudioVisualizer();
+  }, [isOpen, audioRef]);
+
+  // Extract artwork palette whenever track changes
+  useEffect(() => {
+    if (!currentTrack) return;
+    let isCancelled = false;
+    resetAudioMetrics();
+    resumeAudioVisualizer();
+
+    extractArtworkPalette(currentTrack.thumbnail, currentTrack.title, currentTrack.artist).then((newPalette) => {
+      if (!isCancelled && newPalette) {
+        setPalette(newPalette);
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [currentTrack?.id, currentTrack?.thumbnail, currentTrack?.title, currentTrack?.artist]);
 
   // Sync fullscreen state with document.fullscreenElement
   useEffect(() => {
@@ -207,16 +248,16 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
         animation: 'fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
       }}
     >
-      {/* ─── 1. Moody Dynamic Blurred Ambient Backdrop ─── */}
+      {/* ─── 1. Moody Dynamic Blurred Ambient Backdrop & Layered Gradients ─── */}
       <div
         className="ambient-backdrop-image"
         style={{
           position: 'absolute',
           inset: '-20px',
-          backgroundImage: `url(${currentTrack.thumbnail})`,
+          backgroundImage: currentTrack.thumbnail ? `url(${currentTrack.thumbnail})` : 'none',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
-          filter: 'blur(90px) brightness(0.28) saturate(180%)',
+          filter: 'blur(90px) brightness(0.24) saturate(180%)',
           transform: 'scale(1.15)',
           zIndex: 0,
           pointerEvents: 'none',
@@ -224,14 +265,33 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
         }}
       />
       <div
+        className="ambient-backdrop-colors"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: palette.glowGradient,
+          zIndex: 1,
+          pointerEvents: 'none',
+          transition: 'background 1.2s cubic-bezier(0.16, 1, 0.3, 1)'
+        }}
+      />
+      <div
         className="ambient-backdrop-vignette"
         style={{
           position: 'absolute',
           inset: 0,
-          background: 'radial-gradient(ellipse at center, rgba(14, 14, 18, 0.35) 0%, rgba(6, 6, 8, 0.88) 85%)',
+          background: 'radial-gradient(ellipse at 50% 50%, rgba(8, 8, 10, 0.38) 0%, rgba(6, 6, 8, 0.90) 80%, #060608 100%)',
           zIndex: 1,
           pointerEvents: 'none'
         }}
+      />
+
+      {/* ─── Full-Screen Ambient Bias Backlighting (TV / Monitor Edge Backlight) ─── */}
+      <AmbientBeatLighting
+        palette={palette}
+        isPlaying={isPlaying}
+        enabled={lightingEnabled}
+        audioRef={audioRef}
       />
 
       {/* ─── 2. Top Navigation Bar (3-Dots Menu, Fullscreen & Exit) ─── */}
@@ -296,6 +356,26 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
               >
                 {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                 <span>{isFullscreen ? 'Exit full screen' : 'Full screen'}</span>
+              </button>
+
+              {/* Full-Screen Ambient Bias Lighting Toggle */}
+              <button
+                onClick={() => {
+                  setLightingEnabled((prev) => {
+                    const next = !prev;
+                    try {
+                      localStorage.setItem('noir_ambient_lighting', String(next));
+                    } catch {}
+                    if (showToast) {
+                      showToast(next ? 'Ambient backlighting enabled' : 'Ambient backlighting disabled', 'info');
+                    }
+                    return next;
+                  });
+                }}
+                className="ambient-menu-item"
+              >
+                <Sparkles size={16} color={lightingEnabled ? 'var(--accent-solid, #a855f7)' : 'currentColor'} />
+                <span>{lightingEnabled ? 'Ambient Backlighting: ON' : 'Ambient Backlighting: OFF'}</span>
               </button>
 
               <div style={{ height: '1px', backgroundColor: 'rgba(255, 255, 255, 0.08)', margin: '4px 6px' }} />
@@ -442,7 +522,7 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
             width: 'clamp(260px, 34vw, 420px)'
           }}
         >
-          {/* Rounded Square Cover Art (Matching User's Screenshot) */}
+          {/* Rounded Square Cover Art */}
           <div
             className="ambient-cover-wrapper"
             style={{
