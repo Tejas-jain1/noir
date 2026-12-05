@@ -41,11 +41,12 @@ export function cleanTrackMetadata(rawTitle = '', rawArtist = '') {
     .replace(/\s*(?:Official\s*(?:Music\s*)?(?:Channel|Page)?|Channel|Music|Records|Entertainment|Films|Company|Studios)$/i, '')
     .trim();
 
-  // Strip pipes: "Song Title | Movie | Artist"
+  // Strip pipes, double-slash junk, and #hashtags: "Song Title | Movie // Audio #shorts"
   if (title.includes('|')) {
     const parts = title.split(/\s*\|\s*/);
     title = parts[0].trim();
   }
+  title = title.replace(/\s*\/\/\s*.*$/, '').replace(/\s*#\w+/g, '').trim();
 
   // Handle "Artist - Song Title"
   const dashMatch = title.match(/^(.+?)\s+[-–—:]\s+(.+)$/);
@@ -64,12 +65,13 @@ export function cleanTrackMetadata(rawTitle = '', rawArtist = '') {
   // Preserve base title before removing brackets
   const baseTitle = title;
 
-  // Remove common YouTube noise brackets
-  title = title.replace(/[([{]\s*(?:official\s+)?(?:music\s+)?(?:video|audio|visualizer|visuals|lyrical?(?:\s+video)?|lyrics|hd|4k|8k|hq|mv|remastered?|live)\s*[)\]}]/gi, '');
+  // Remove common YouTube & CJK noise brackets
+  title = title.replace(/[([{【「]\s*(?:official\s+)?(?:music\s+)?(?:video|audio|visualizer|visuals|lyrical?(?:\s+video)?|lyrics|hd|4k|8k|hq|mv|pv|remastered?|live)\s*[)\]}】」]/gi, '');
   title = title.replace(/[([{]\s*(?:original\s+(?:version|mix|audio)|full\s+(?:song|video|audio)|video\s+song|audio\s+song)\s*[)\]}]/gi, '');
   title = title.replace(/[([{]\s*(?:from|in|soundtrack|ost)\s+["“'«]?[^()[\]{}]+?["”'»]?\s*[)\]}]/gi, '');
   title = title.replace(/[([{]\s*(?:feat\.?|ft\.?|featuring)\s+[^)\]}]+[)\]}]/gi, '');
   title = title.replace(/\s*(?:feat\.?|ft\.?|featuring)\s+[\w\s&,.-]+/gi, '');
+  title = title.replace(/\s*-\s*(?:official|video|audio|lyrics|lyric|visualizer).*$/i, '');
 
   // Strip inline noise words
   title = title.replace(/\b(?:full\s+song|full\s+audio|full\s+video|video\s+song|audio\s+song|lyric\s+video|lyrical\s+video)\b/gi, '');

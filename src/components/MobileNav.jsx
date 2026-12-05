@@ -17,19 +17,17 @@ export default function MobileNav() {
 
   return (
     <nav
-      className="mobile-only mobile-bottom-nav"
+      className="mobile-only mobile-bottom-nav echo-floating-mobile-nav"
       style={{
         height: 'var(--mobile-nav-height)',
-        backgroundColor: 'var(--bg-secondary)',
-        borderTop: '1px solid var(--border-subtle)',
         display: 'grid',
         gridTemplateColumns: 'repeat(5, 1fr)',
         alignItems: 'center',
         position: 'sticky',
-        bottom: 0,
+        bottom: '8px',
         zIndex: 25,
         userSelect: 'none',
-        paddingBottom: 'env(safe-area-inset-bottom, 0px)'
+        padding: '0 6px'
       }}
     >
       {links.map(({ to, label, icon: Icon, badge }) => {
@@ -43,26 +41,29 @@ export default function MobileNav() {
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '4px',
-              height: '100%',
+              gap: '3px',
+              height: '50px',
+              borderRadius: 'var(--radius-full)',
+              backgroundColor: isActive ? 'var(--glass-pill-active)' : 'transparent',
               color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
-              fontSize: '0.675rem',
-              fontWeight: isActive ? 600 : 500,
-              position: 'relative'
+              fontSize: '0.66rem',
+              fontWeight: isActive ? 700 : 550,
+              position: 'relative',
+              transition: 'background var(--transition-fast), color var(--transition-fast)'
             }}
           >
-            <div style={{ position: 'relative' }}>
-              <Icon size={20} style={{ color: isActive ? 'var(--accent-solid)' : 'currentColor' }} />
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Icon size={19} style={{ color: isActive ? 'var(--echo-accent)' : 'currentColor' }} />
               {badge !== undefined && badge > 0 && (
                 <span
                   style={{
                     position: 'absolute',
-                    top: '-4px',
-                    right: '-8px',
-                    width: '8px',
-                    height: '8px',
+                    top: '-3px',
+                    right: '-7px',
+                    width: '7px',
+                    height: '7px',
                     borderRadius: '50%',
-                    backgroundColor: 'var(--accent-solid)'
+                    backgroundColor: 'var(--echo-accent)'
                   }}
                 />
               )}

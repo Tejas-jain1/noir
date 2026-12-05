@@ -4,11 +4,9 @@ import {
   ArrowRight,
   Compass,
   Disc3,
-  Flame,
   Music2,
   Play,
-  Radio,
-  Sparkles,
+  RotateCw,
   Users
 } from 'lucide-react';
 import MusicCard from '../components/MusicCard';
@@ -18,10 +16,10 @@ import { usePlayer } from '../context/PlayerContext';
 import { normalizeTrackTitle } from '../services/playbackUtils';
 import { saavnApi } from '../services/saavnApi';
 import { FEATURED_ARTISTS_POOL } from '../services/homeRecommendations';
-import { 
-  getTrackFallbackArtwork, 
-  getArtistFallbackAvatar, 
-  handleArtworkError 
+import {
+  getTrackFallbackArtwork,
+  getArtistFallbackAvatar,
+  handleArtworkError
 } from '../services/artworkUtils';
 
 const normalizeLabel = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -118,14 +116,16 @@ const artistsFromTracks = (tracks) => {
   return [...artists.values()].slice(0, 10);
 };
 
-function SectionHeading({ icon, title, subtitle, action }) {
+function SectionHeading({ art, eyebrow, title }) {
   return (
-    <div className="explore-section-heading">
-      <div>
-        <h2>{icon}<span>{title}</span></h2>
-        {subtitle && <p>{subtitle}</p>}
+    <div className="echo-section-header">
+      <div className="echo-section-title-group">
+        {art && <img src={art} alt="" className="echo-section-micro-art" loading="lazy" />}
+        <div style={{ minWidth: 0 }}>
+          {eyebrow && <span className="echo-section-eyebrow">{eyebrow}</span>}
+          <h2 className="echo-section-title">{title}</h2>
+        </div>
       </div>
-      {action}
     </div>
   );
 }
@@ -154,10 +154,10 @@ function SectionMessage({ loading, error, emptyText, onRetry }) {
   );
 }
 
-function TrackRail({ title, subtitle, icon, tracks, loading, error, emptyText, onRetry, onOpenAddToPlaylist }) {
+function TrackRail({ title, eyebrow, tracks, loading, error, emptyText, onRetry, onOpenAddToPlaylist }) {
   return (
     <section className="explore-section">
-      <SectionHeading icon={icon} title={title} subtitle={subtitle} />
+      <SectionHeading art={tracks[0]?.thumbnail} eyebrow={eyebrow} title={title} />
       {tracks.length > 0 ? (
         <div className="explore-track-rail">
           {tracks.map(track => (
@@ -177,7 +177,6 @@ function ArtworkFallback({ children, visible = false }) {
   return <span className="explore-artwork-fallback" style={{ display: visible ? 'flex' : 'none' }} aria-hidden="true">{children}</span>;
 }
 
-
 export default function Explore({ onOpenAddToPlaylist, onOpenSpotifyImport }) {
   const navigate = useNavigate();
   const { playTrack } = usePlayer();
@@ -193,6 +192,7 @@ export default function Explore({ onOpenAddToPlaylist, onOpenSpotifyImport }) {
   const [featuredAlbums, setFeaturedAlbums] = useState([]);
   const [featuredPlaylists, setFeaturedPlaylists] = useState([]);
   const [openingPlaylistId, setOpeningPlaylistId] = useState('');
+  const [exploreTab, setExploreTab] = useState('all'); // 'all' | 'charts' | 'artists' | 'albums' | 'playlists'
 
   useEffect(() => {
     let active = true;
@@ -347,7 +347,7 @@ export default function Explore({ onOpenAddToPlaylist, onOpenSpotifyImport }) {
       }
     } catch (error) {
       console.warn(`Failed to load album "${album.title}":`, error);
-      showToast(`This album could not be loaded`, 'error');
+      showToast('This album could not be loaded', 'error');
     } finally {
       setOpeningPlaylistId('');
     }
@@ -359,172 +359,207 @@ export default function Explore({ onOpenAddToPlaylist, onOpenSpotifyImport }) {
     setReloadKey(key => key + 1);
   };
 
+  const tabs = [
+    { id: 'all', label: 'All Discovery' },
+    { id: 'charts', label: 'Charts & Drops' },
+    { id: 'artists', label: 'Artists' },
+    { id: 'albums', label: 'Albums' },
+    { id: 'playlists', label: 'Playlists' }
+  ];
+
   return (
-    <div className="page-container explore-page">
-      <header className="explore-page-header">
-        <div className="explore-page-title">
-          <span className="explore-page-icon"><Compass size={22} /></span>
-          <div>
-            <p className="explore-eyebrow">NOIR DISCOVERY</p>
-            <h1>Explore music</h1>
-            <p>Find your next favorite in what’s moving, new, and worth another listen.</p>
-          </div>
+    <div className="page-container explore-page" style={{ gap: '26px' }}>
+      {/* Echo Header */}
+      <div className="echo-page-header">
+        <div className="echo-page-title-wrap">
+          <span className="echo-page-eyebrow">NOIR Discovery</span>
+          <h1 className="echo-page-title">Explore Music</h1>
         </div>
-        <div className="explore-header-actions">
+
+        <div className="echo-page-actions">
           <ImportSpotifyButton onClick={() => onOpenSpotifyImport?.('')} compact />
-          <button className="explore-refresh-button" type="button" onClick={reloadExplore} disabled={loading}>
-            <Radio size={16} />
+          <button
+            type="button"
+            className="echo-chip"
+            onClick={reloadExplore}
+            disabled={loading}
+            style={{ color: 'var(--text-primary)' }}
+          >
+            <RotateCw size={14} style={{ animation: loading ? 'spin 1s linear infinite' : 'none' }} />
             <span>{loading ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </div>
-      </header>
+      </div>
 
-      <TrackRail
-        title="Trending now"
-        subtitle={reloadKey === 0 ? 'Live chart favorites from Saavn' : 'Fresh catalog results from Saavn'}
-        icon={<Flame size={19} />}
-        tracks={trendingTracks}
-        loading={loading}
-        error={sectionErrors.trending}
-        emptyText="No trending tracks are available right now."
-        onRetry={reloadExplore}
-        onOpenAddToPlaylist={onOpenAddToPlaylist}
-      />
+      {/* Echo Filter Chips Row */}
+      <div className="echo-chip-row">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setExploreTab(tab.id)}
+            className={`echo-chip ${exploreTab === tab.id ? 'active' : ''}`}
+          >
+            {tab.id === 'all' && <Compass size={13} />}
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
 
-      <TrackRail
-        title="New releases"
-        subtitle="Recent songs surfaced by the live catalog"
-        icon={<Sparkles size={19} />}
-        tracks={newReleases}
-        loading={loading}
-        error={sectionErrors.releases}
-        emptyText="No new releases are available right now."
-        onRetry={reloadExplore}
-        onOpenAddToPlaylist={onOpenAddToPlaylist}
-      />
+      {(exploreTab === 'all' || exploreTab === 'charts') && (
+        <>
+          <TrackRail
+            title="Trending Now"
+            eyebrow={reloadKey === 0 ? 'Live Chart Favorites' : 'Fresh Catalog Rotation'}
+            tracks={trendingTracks}
+            loading={loading}
+            error={sectionErrors.trending}
+            emptyText="No trending tracks are available right now."
+            onRetry={reloadExplore}
+            onOpenAddToPlaylist={onOpenAddToPlaylist}
+          />
 
-      <section className="explore-section">
-        <SectionHeading icon={<Users size={19} />} title="Popular artists" subtitle="Artists surfaced by Saavn’s live catalog" />
-        {loading ? (
-          <div className="explore-entity-rail" aria-label="Loading artists">
-            {[0, 1, 2, 3, 4, 5].map(index => <div className="explore-artist-skeleton" key={index}><div /><span /><span /></div>)}
-          </div>
-        ) : popularArtists.length > 0 ? (
-          <div className="explore-entity-rail">
-            {popularArtists.map(artist => (
-              <button
-                className="explore-artist-card"
-                key={artist.id}
-                type="button"
-                onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
-                aria-label={`Explore ${artist.name}`}
-              >
-                <span className="explore-artist-artwork">
-                  {artist.image ? <><img src={artist.image} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getArtistFallbackAvatar(artist.name))} /><ArtworkFallback><Users size={24} /></ArtworkFallback></> : <ArtworkFallback visible><Users size={24} /></ArtworkFallback>}
-                </span>
-                <strong>{artist.name}</strong>
-                <span>{artist.role || 'Artist'}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <SectionMessage error={sectionErrors.artists} emptyText="Artist discovery is empty right now." onRetry={reloadExplore} />
-        )}
-      </section>
+          <TrackRail
+            title="New Releases"
+            eyebrow="Recent Songs & Drops"
+            tracks={newReleases}
+            loading={loading}
+            error={sectionErrors.releases}
+            emptyText="No new releases are available right now."
+            onRetry={reloadExplore}
+            onOpenAddToPlaylist={onOpenAddToPlaylist}
+          />
+        </>
+      )}
 
-      <section className="explore-section">
-        <SectionHeading icon={<Disc3 size={19} />} title="Albums to explore" subtitle="Albums grouped from live songs and chart results" />
-        {loading ? (
-          <div className="explore-entity-rail" aria-label="Loading albums">
-            {[0, 1, 2, 3, 4].map(index => <div className="explore-entity-skeleton" key={index}><div /><span /><span /></div>)}
-          </div>
-        ) : albums.length > 0 ? (
-          <div className="explore-entity-rail">
-            {albums.map(album => (
-              <button
-                className="explore-album-card"
-                key={album.key || album.id}
-                type="button"
-                onClick={() => handleAlbumClick(album)}
-                disabled={openingPlaylistId === `album-${album.id}`}
-                aria-label={`Play ${album.title} by ${album.artist}`}
-              >
-                <span className="explore-entity-artwork">
-                  {album.image ? <><img src={album.image} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(album.title, album.artist))} /><ArtworkFallback><Disc3 size={25} /></ArtworkFallback></> : <ArtworkFallback visible><Disc3 size={25} /></ArtworkFallback>}
-                  <span className="explore-play-overlay">
-                    {openingPlaylistId === `album-${album.id}` ? <span className="explore-mini-spinner" /> : <Play size={18} fill="currentColor" />}
-                  </span>
-                </span>
-                <strong>{album.title}</strong>
-                <span>{album.artist}{album.year ? ` · ${album.year}` : ''}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <SectionMessage emptyText="Albums will appear here when the live catalog returns music." />
-        )}
-      </section>
-
-      <section className="explore-section">
-        <SectionHeading icon={<Music2 size={19} />} title="Featured playlists" subtitle="Live Saavn playlists and your saved collections" />
-        {loading ? (
-          <div className="explore-entity-rail" aria-label="Loading playlists">
-            {[0, 1, 2, 3, 4].map(index => <div className="explore-entity-skeleton" key={index}><div /><span /><span /></div>)}
-          </div>
-        ) : featuredPlaylists.length > 0 || actualSavedPlaylists.length > 0 ? (
-          <div className="explore-entity-rail">
-            {featuredPlaylists.map(playlist => (
-              <button
-                className="explore-playlist-card"
-                key={`saavn-${playlist.id}`}
-                type="button"
-                onClick={() => handleFeaturedPlaylistClick(playlist)}
-                disabled={openingPlaylistId === playlist.id}
-                aria-label={`Play playlist ${playlist.title}`}
-              >
-                <span className="explore-entity-artwork">
-                  {playlist.image ? <><img src={playlist.image} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(playlist.title, 'Playlist'))} /><ArtworkFallback><Music2 size={25} /></ArtworkFallback></> : <ArtworkFallback visible><Music2 size={25} /></ArtworkFallback>}
-                  <span className="explore-play-overlay">
-                    {openingPlaylistId === playlist.id ? <span className="explore-mini-spinner" /> : <Play size={18} fill="currentColor" />}
-                  </span>
-                </span>
-                <strong>{playlist.title}</strong>
-                <span>{playlist.description || 'Featured on Saavn'}</span>
-              </button>
-            ))}
-            {actualSavedPlaylists.map(playlist => (
-              <div
-                className="explore-saved-playlist-item"
-                key={`local-${playlist.id}`}
-              >
+      {(exploreTab === 'all' || exploreTab === 'artists') && (
+        <section className="explore-section">
+          <SectionHeading art={popularArtists[0]?.image} eyebrow="Trending Profiles" title="Popular Artists" />
+          {loading ? (
+            <div className="explore-entity-rail" aria-label="Loading artists">
+              {[0, 1, 2, 3, 4, 5].map(index => <div className="explore-artist-skeleton" key={index}><div /><span /><span /></div>)}
+            </div>
+          ) : popularArtists.length > 0 ? (
+            <div className="explore-entity-rail">
+              {popularArtists.map(artist => (
                 <button
-                  className="explore-playlist-card"
+                  className="explore-artist-card"
+                  key={artist.id}
                   type="button"
-                  onClick={() => navigate(`/playlist/${encodeURIComponent(playlist.id)}`)}
-                  aria-label={`Open playlist ${playlist.name}`}
+                  onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
+                  aria-label={`Explore ${artist.name}`}
+                >
+                  <span className="explore-artist-artwork">
+                    {artist.image ? <><img src={artist.image} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getArtistFallbackAvatar(artist.name))} /><ArtworkFallback><Users size={24} /></ArtworkFallback></> : <ArtworkFallback visible><Users size={24} /></ArtworkFallback>}
+                  </span>
+                  <strong>{artist.name}</strong>
+                  <span>{artist.role || 'Artist'}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <SectionMessage error={sectionErrors.artists} emptyText="Artist discovery is empty right now." onRetry={reloadExplore} />
+          )}
+        </section>
+      )}
+
+      {(exploreTab === 'all' || exploreTab === 'albums') && (
+        <section className="explore-section">
+          <SectionHeading art={albums[0]?.image} eyebrow="Studio & Soundtracks" title="Albums to Explore" />
+          {loading ? (
+            <div className="explore-entity-rail" aria-label="Loading albums">
+              {[0, 1, 2, 3, 4].map(index => <div className="explore-entity-skeleton" key={index}><div /><span /><span /></div>)}
+            </div>
+          ) : albums.length > 0 ? (
+            <div className="explore-entity-rail">
+              {albums.map(album => (
+                <button
+                  className="explore-album-card"
+                  key={album.key || album.id}
+                  type="button"
+                  onClick={() => handleAlbumClick(album)}
+                  disabled={openingPlaylistId === `album-${album.id}`}
+                  aria-label={`Play ${album.title} by ${album.artist}`}
                 >
                   <span className="explore-entity-artwork">
-                    {playlist.coverUrl || playlist.tracks?.[0]?.thumbnail
-                      ? <><img src={playlist.coverUrl || playlist.tracks[0].thumbnail} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(playlist.name, 'Playlist'))} /><ArtworkFallback><Music2 size={25} /></ArtworkFallback></>
-                      : <ArtworkFallback visible><Music2 size={25} /></ArtworkFallback>}
-                    <span className="explore-play-overlay"><ArrowRight size={18} /></span>
+                    {album.image ? <><img src={album.image} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(album.title, album.artist))} /><ArtworkFallback><Disc3 size={25} /></ArtworkFallback></> : <ArtworkFallback visible><Disc3 size={25} /></ArtworkFallback>}
+                    <span className="explore-play-overlay">
+                      {openingPlaylistId === `album-${album.id}` ? <span className="explore-mini-spinner" /> : <Play size={18} fill="currentColor" />}
+                    </span>
                   </span>
-                  <strong>{playlist.name}</strong>
-                  <span>{playlist.sourceType === 'spotify' ? 'Imported from Spotify' : 'Your playlist'}</span>
+                  <strong>{album.title}</strong>
+                  <span>{album.artist}{album.year ? ` · ${album.year}` : ''}</span>
                 </button>
-                {playlist.sourceType === 'spotify' && playlist.sourceUrl && (
-                  <a className="spotify-attribution-link" href={playlist.sourceUrl} target="_blank" rel="noreferrer">
-                    <SpotifyMark size={14} />
-                    <span>Spotify</span>
-                  </a>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <SectionMessage error={sectionErrors.playlists} emptyText="No featured or saved playlists are available right now." onRetry={reloadExplore} />
-        )}
-      </section>
+              ))}
+            </div>
+          ) : (
+            <SectionMessage emptyText="Albums will appear here when the live catalog returns music." />
+          )}
+        </section>
+      )}
+
+      {(exploreTab === 'all' || exploreTab === 'playlists') && (
+        <section className="explore-section">
+          <SectionHeading art={featuredPlaylists[0]?.image} eyebrow="Curated Mixes & Collections" title="Featured Playlists" />
+          {loading ? (
+            <div className="explore-entity-rail" aria-label="Loading playlists">
+              {[0, 1, 2, 3, 4].map(index => <div className="explore-entity-skeleton" key={index}><div /><span /><span /></div>)}
+            </div>
+          ) : featuredPlaylists.length > 0 || actualSavedPlaylists.length > 0 ? (
+            <div className="explore-entity-rail">
+              {featuredPlaylists.map(playlist => (
+                <button
+                  className="explore-playlist-card"
+                  key={`saavn-${playlist.id}`}
+                  type="button"
+                  onClick={() => handleFeaturedPlaylistClick(playlist)}
+                  disabled={openingPlaylistId === playlist.id}
+                  aria-label={`Play playlist ${playlist.title}`}
+                >
+                  <span className="explore-entity-artwork">
+                    {playlist.image ? <><img src={playlist.image} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(playlist.title, 'Playlist'))} /><ArtworkFallback><Music2 size={25} /></ArtworkFallback></> : <ArtworkFallback visible><Music2 size={25} /></ArtworkFallback>}
+                    <span className="explore-play-overlay">
+                      {openingPlaylistId === playlist.id ? <span className="explore-mini-spinner" /> : <Play size={18} fill="currentColor" />}
+                    </span>
+                  </span>
+                  <strong>{playlist.title}</strong>
+                  <span>{playlist.description || 'Featured Playlist'}</span>
+                </button>
+              ))}
+              {actualSavedPlaylists.map(playlist => (
+                <div
+                  className="explore-saved-playlist-item"
+                  key={`local-${playlist.id}`}
+                >
+                  <button
+                    className="explore-playlist-card"
+                    type="button"
+                    onClick={() => navigate(`/playlist/${encodeURIComponent(playlist.id)}`)}
+                    aria-label={`Open playlist ${playlist.name}`}
+                  >
+                    <span className="explore-entity-artwork">
+                      {playlist.coverUrl || playlist.tracks?.[0]?.thumbnail
+                        ? <><img src={playlist.coverUrl || playlist.tracks[0].thumbnail} alt="" loading="lazy" onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(playlist.name, 'Playlist'))} /><ArtworkFallback><Music2 size={25} /></ArtworkFallback></>
+                        : <ArtworkFallback visible><Music2 size={25} /></ArtworkFallback>}
+                      <span className="explore-play-overlay"><ArrowRight size={18} /></span>
+                    </span>
+                    <strong>{playlist.name}</strong>
+                    <span>{playlist.sourceType === 'spotify' ? 'Imported from Spotify' : 'Your playlist'}</span>
+                  </button>
+                  {playlist.sourceType === 'spotify' && playlist.sourceUrl && (
+                    <a className="spotify-attribution-link" href={playlist.sourceUrl} target="_blank" rel="noreferrer">
+                      <SpotifyMark size={14} />
+                      <span>Spotify</span>
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <SectionMessage error={sectionErrors.playlists} emptyText="No featured or saved playlists are available right now." onRetry={reloadExplore} />
+          )}
+        </section>
+      )}
 
       {!loading && allSongs.length === 0 && Object.values(sectionErrors).some(Boolean) && (
         <div className="explore-page-empty" role="status">

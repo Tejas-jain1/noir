@@ -221,22 +221,18 @@ export default function SearchSuggestions({
   return (
     <div
       ref={containerRef}
-      className="search-suggestions-dropdown"
+      className="search-suggestions-dropdown echo-glass-strong"
       style={{
         position: 'absolute',
-        top: 'calc(100% + 8px)',
+        top: 'calc(100% + 10px)',
         left: 0,
         right: 0,
-        backgroundColor: 'var(--bg-secondary)',
-        border: '1px solid var(--border-medium)',
         borderRadius: 'var(--radius-xl)',
-        boxShadow: '0 20px 48px rgba(0, 0, 0, 0.65)',
         zIndex: 100,
         overflow: 'hidden',
         maxHeight: '520px',
         overflowY: 'auto',
-        animation: 'fadeIn 0.15s ease-out',
-        backdropFilter: 'blur(24px)'
+        animation: 'fadeIn 0.15s ease-out'
       }}
     >
       {/* ─── 1. EMPTY QUERY STATE: Recent Searches & Trending Shortcuts ─── */}

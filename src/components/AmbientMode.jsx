@@ -25,7 +25,9 @@ import {
   ListMusic,
   Share2,
   ArrowLeft,
-  Sparkles
+  Sparkles,
+  Dna,
+  SlidersHorizontal
 } from 'lucide-react';
 import { extractArtworkPalette, getDeterministicPalette } from '../services/ambientColorService';
 import { initAudioVisualizer, resumeAudioVisualizer, resetAudioMetrics } from '../services/ambientAudioVisualizer';
@@ -53,7 +55,9 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
     addToQueue,
     lyricsData,
     lyricsLoading,
-    activeLyricIndex
+    activeLyricIndex,
+    openSongDna,
+    openAudioEffects
   } = usePlayer();
 
   const { isLiked, toggleLike, showToast } = useLibrary();
@@ -407,6 +411,30 @@ export default function AmbientMode({ isOpen, onClose, onOpenAddToPlaylist }) {
               >
                 <ListMusic size={16} />
                 <span>Add to queue</span>
+              </button>
+
+              {/* Song DNA */}
+              <button
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  openSongDna(currentTrack);
+                }}
+                className="ambient-menu-item"
+              >
+                <Dna size={16} />
+                <span>Song DNA</span>
+              </button>
+
+              {/* Audio, EQ & Sleep Timer */}
+              <button
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  openAudioEffects();
+                }}
+                className="ambient-menu-item"
+              >
+                <SlidersHorizontal size={16} />
+                <span>Audio & Sleep Timer</span>
               </button>
 
               {/* Favorite / Like Toggle */}

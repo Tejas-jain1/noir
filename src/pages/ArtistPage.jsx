@@ -26,7 +26,6 @@ export default function ArtistPage({ onOpenAddToPlaylist }) {
     async function loadArtistData() {
       setLoading(true);
       try {
-        // First check featured pool for verified details
         const poolMatch = FEATURED_ARTISTS_POOL.find(
           a => a.name.toLowerCase() === decodedName.toLowerCase()
         );
@@ -45,15 +44,13 @@ export default function ArtistPage({ onOpenAddToPlaylist }) {
           if (Array.isArray(details.tracks) && details.tracks.length > 0) {
             setArtistTracks(details.tracks);
           } else {
-            // Search songs as fallback
             const songRes = await saavnApi.search(`${decodedName} songs`);
             if (isMounted) setArtistTracks(songRes?.results || []);
           }
           return;
         }
 
-        // Mock fallback if API fails
-        const catalogMatches = MOCK_TRACKS.filter(t => 
+        const catalogMatches = MOCK_TRACKS.filter(t =>
           t.artist.toLowerCase().includes(decodedName.toLowerCase())
         );
 
@@ -111,54 +108,74 @@ export default function ArtistPage({ onOpenAddToPlaylist }) {
   };
 
   return (
-    <div className="page-container">
-      {/* Back Button */}
+    <div className="page-container" style={{ gap: '24px' }}>
       <div>
         <button
+          type="button"
           onClick={() => navigate(-1)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '0.85rem',
-            color: 'var(--text-secondary)',
-            padding: '4px 8px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer'
-          }}
+          className="echo-chip"
+          style={{ padding: '7px 14px' }}
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={15} />
           <span>Back</span>
         </button>
       </div>
 
-      {/* Artist Hero Banner */}
+      {/* Echo Blurred Artwork Backdrop Hero Banner */}
       <section
         className="playlist-header-banner"
         style={{
-          borderRadius: 'var(--radius-xl)',
-          backgroundColor: 'var(--bg-secondary)',
+          position: 'relative',
+          overflow: 'hidden',
+          borderRadius: 'var(--radius-2xl)',
+          backgroundColor: '#121218',
           border: '1px solid var(--border-medium)',
-          padding: '36px',
+          padding: '32px',
           display: 'flex',
           alignItems: 'center',
-          gap: '28px',
-          boxShadow: 'var(--shadow-md)'
+          gap: '24px',
+          boxShadow: 'var(--shadow-md)',
+          color: '#ffffff'
         }}
       >
+        <img
+          src={artistPortrait}
+          alt=""
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            filter: 'blur(46px) saturate(145%) brightness(0.42)',
+            transform: 'scale(1.2)',
+            pointerEvents: 'none'
+          }}
+        />
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'linear-gradient(125deg, rgba(10,10,16,0.55) 0%, rgba(10,10,16,0.86) 100%)',
+            pointerEvents: 'none'
+          }}
+        />
+
         <div
           className="playlist-header-artwork"
           style={{
-            width: '140px',
-            height: '140px',
+            position: 'relative',
+            zIndex: 2,
+            width: '132px',
+            height: '132px',
             borderRadius: '50%',
             overflow: 'hidden',
             flexShrink: 0,
-            boxShadow: 'var(--shadow-md)',
-            border: '2px solid var(--border-medium)',
-            backgroundColor: 'var(--bg-surface)'
+            boxShadow: '0 14px 32px rgba(0, 0, 0, 0.45)',
+            border: '2px solid rgba(255, 255, 255, 0.24)',
+            backgroundColor: 'rgba(255, 255, 255, 0.08)'
           }}
         >
           <img
@@ -169,19 +186,19 @@ export default function ArtistPage({ onOpenAddToPlaylist }) {
           />
         </div>
 
-        <div className="playlist-header-content" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <CheckCircle size={15} style={{ color: 'var(--accent-solid)' }} />
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
+        <div className="playlist-header-content" style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '9999px', backgroundColor: 'rgba(255,255,255,0.12)', width: 'fit-content' }}>
+            <CheckCircle size={13} style={{ color: '#ed5564' }} />
+            <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#ffffff' }}>
               Verified Artist
             </span>
           </div>
 
-          <h1 style={{ fontSize: 'clamp(1.75rem, 4vw, 3rem)', fontWeight: 800, margin: 0, lineHeight: 1.1 }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(1.75rem, 4vw, 2.9rem)', fontWeight: 800, margin: 0, lineHeight: 1.08, color: '#ffffff' }}>
             {artistName}
           </h1>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem', color: 'rgba(255, 255, 255, 0.78)', flexWrap: 'wrap' }}>
             <Users size={14} />
             <span>{artistMeta?.monthlyListeners || 'Verified Artist'}</span>
             <span>•</span>
@@ -190,89 +207,82 @@ export default function ArtistPage({ onOpenAddToPlaylist }) {
         </div>
       </section>
 
-      {/* Action Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+      {/* Echo Pill Action Row */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
         <button
+          type="button"
           onClick={handlePlayAll}
           disabled={artistTracks.length === 0}
           style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '50%',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '11px 22px',
+            borderRadius: 'var(--radius-full)',
             backgroundColor: 'var(--accent-solid)',
             color: 'var(--accent-text)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            fontSize: '0.86rem',
+            fontWeight: 700,
             boxShadow: 'var(--shadow-sm)',
-            border: 'none',
+            opacity: artistTracks.length === 0 ? 0.5 : 1,
             cursor: artistTracks.length === 0 ? 'not-allowed' : 'pointer'
           }}
-          title="Play All"
         >
-          <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />
+          <Play size={16} fill="currentColor" />
+          <span>Play Top Tracks</span>
         </button>
 
         <button
+          type="button"
           onClick={handleShuffleAll}
           disabled={artistTracks.length === 0}
-          style={{
-            padding: '10px 20px',
-            borderRadius: 'var(--radius-full)',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-medium)',
-            color: 'var(--text-primary)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-            cursor: artistTracks.length === 0 ? 'not-allowed' : 'pointer'
-          }}
+          className="echo-chip"
+          style={{ padding: '10px 18px', color: 'var(--text-primary)' }}
         >
-          <Shuffle size={16} />
+          <Shuffle size={15} />
           <span>Shuffle</span>
         </button>
 
         <button
+          type="button"
           onClick={handleFollowToggle}
-          style={{
-            padding: '10px 22px',
-            borderRadius: 'var(--radius-full)',
-            backgroundColor: isFollowing ? 'var(--bg-surface)' : 'transparent',
-            border: `1px solid ${isFollowing ? 'var(--border-strong)' : 'var(--border-medium)'}`,
-            color: isFollowing ? 'var(--text-primary)' : 'var(--text-secondary)',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-            cursor: 'pointer'
-          }}
+          className={`echo-chip ${isFollowing ? 'active' : ''}`}
+          style={{ padding: '10px 18px' }}
         >
-          {isFollowing ? 'Following' : 'Follow'}
+          <span>{isFollowing ? 'Following' : 'Follow'}</span>
         </button>
       </div>
 
       {/* Top Tracks Section */}
       <section>
-        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '14px' }}>
-          Popular Releases
-        </h2>
-
-        <div style={{ backgroundColor: 'var(--bg-card)', borderRadius: 'var(--radius-xl)', padding: '12px', border: '1px solid var(--border-subtle)' }}>
-          <TrackList
-            tracks={artistTracks}
-            onOpenAddToPlaylist={onOpenAddToPlaylist}
-            emptyMessage={loading ? 'Loading artist catalog...' : `No tracks found for ${artistName}.`}
-          />
+        <div className="echo-section-header">
+          <div className="echo-section-title-group">
+            <div>
+              <span className="echo-section-eyebrow">Catalog Highlights</span>
+              <h2 className="echo-section-title">Popular Releases</h2>
+            </div>
+          </div>
         </div>
+
+        <TrackList
+          tracks={artistTracks}
+          onOpenAddToPlaylist={onOpenAddToPlaylist}
+          emptyMessage={loading ? 'Loading artist catalog...' : `No tracks found for ${artistName}.`}
+        />
       </section>
 
-      {/* Other Artists You Might Enjoy */}
+      {/* Similar Artists */}
       <section>
-        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '14px' }}>
-          Similar Soundscapes
-        </h2>
+        <div className="echo-section-header">
+          <div className="echo-section-title-group">
+            <div>
+              <span className="echo-section-eyebrow">More To Discover</span>
+              <h2 className="echo-section-title">Similar Soundscapes</h2>
+            </div>
+          </div>
+        </div>
 
-        <div className="artists-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '14px' }}>
+        <div className="artists-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(134px, 1fr))', gap: '12px' }}>
           {FEATURED_ARTISTS_POOL.filter(a => a.name.toLowerCase() !== decodedName.toLowerCase()).slice(0, 6).map((a) => (
             <div
               key={a.id}
@@ -280,8 +290,8 @@ export default function ArtistPage({ onOpenAddToPlaylist }) {
               onClick={() => navigate(`/artist/${encodeURIComponent(a.name)}`)}
               style={{
                 backgroundColor: 'var(--bg-card)',
-                borderRadius: 'var(--radius-lg)',
-                padding: '14px',
+                borderRadius: 'var(--radius-xl)',
+                padding: '14px 12px',
                 border: '1px solid var(--border-subtle)',
                 display: 'flex',
                 flexDirection: 'column',

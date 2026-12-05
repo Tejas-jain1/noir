@@ -5,24 +5,37 @@ import { useLibrary } from '../context/LibraryContext';
 import { saavnApi, youtubeApi } from '../services/saavnApi';
 import { storage } from '../services/storage';
 import { createSingleTrackQueue } from '../services/playbackUtils';
-import { parseSpotifyPlaylistId } from '../services/spotifyPlaylistUtils';
 import TrackList from '../components/TrackList';
 import SearchSuggestions from '../components/SearchSuggestions';
 import { importAndStreamSpotify, isSpotifyUrl } from '../services/spotifyImport';
-import { NOIR_TRACK_ARTWORK_FALLBACK, getTrackFallbackArtwork, handleArtworkError } from '../services/artworkUtils';
-import { 
-  Search, 
-  Loader2, 
-  Play, 
-  AlertCircle, 
-  Music, 
-  PlusCircle, 
-  CheckCircle2, 
-  ArrowLeft, 
-  X 
+import { getTrackFallbackArtwork, handleArtworkError } from '../services/artworkUtils';
+import { FEATURED_ARTISTS_POOL } from '../services/homeRecommendations';
+import {
+  Search,
+  Loader2,
+  Play,
+  Music,
+  PlusCircle,
+  CheckCircle2,
+  ArrowLeft,
+  X,
+  Compass,
+  Clock
 } from 'lucide-react';
 
-export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpenSpotifyImport }) {
+// Echo Music search page.png inspired vivid gradient browse tiles (using real CDN artwork blends + dynamic queries)
+const BROWSE_CATEGORIES = [
+  { id: 'hits', label: 'Top Hits', query: 'top trending hits', gradient: 'linear-gradient(125deg, #d97706 0%, #f59e0b 100%)' },
+  { id: 'bollywood', label: 'Bollywood', query: 'bollywood blockbuster songs', gradient: 'linear-gradient(125deg, #be123c 0%, #f43f5e 100%)' },
+  { id: 'punjabi', label: 'Punjabi Party', query: 'punjabi party hits', gradient: 'linear-gradient(125deg, #7c3aed 0%, #a855f7 100%)' },
+  { id: 'lofi', label: 'Lo-Fi & Chill', query: 'lofi chill beats', gradient: 'linear-gradient(125deg, #059669 0%, #10b981 100%)' },
+  { id: 'hiphop', label: 'Hip-Hop', query: 'hip hop rap hits', gradient: 'linear-gradient(125deg, #1d4ed8 0%, #3b82f6 100%)' },
+  { id: 'pop', label: 'Pop', query: 'english pop hits', gradient: 'linear-gradient(125deg, #db2777 0%, #ec4899 100%)' },
+  { id: 'romantic', label: 'Romantic', query: 'romantic love songs', gradient: 'linear-gradient(125deg, #9333ea 0%, #ec4899 100%)' },
+  { id: 'workout', label: 'Workout', query: 'gym workout energy', gradient: 'linear-gradient(125deg, #c2410c 0%, #f97316 100%)' }
+];
+
+export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const initialQuery = searchParams.get('q') || '';
@@ -30,15 +43,11 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [searchInfo, setSearchInfo] = useState(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Recent searched/played tracks (Spotify style)
   const [recentTracks, setRecentTracks] = useState(() => storage.getRecentSearchTracks());
-
-  // Suggestions dropdown state
   const [suggestions, setSuggestions] = useState(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isSuggestLoading, setIsSuggestLoading] = useState(false);
@@ -67,13 +76,11 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
     }
   };
 
-  // Keep query in sync with URL
   useEffect(() => {
     const q = searchParams.get('q') || '';
     setQuery(q);
   }, [searchParams]);
 
-  // Load initial recents from trending if storage has none
   useEffect(() => {
     if (recentTracks.length === 0) {
       youtubeApi.getTrending().then((trending) => {
@@ -86,7 +93,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
     }
   }, [recentTracks.length]);
 
-  // Rank search results prioritizing query match with gentle personalization tie-breakers
   const personalizeTracks = (tracks, activeQuery = query) => {
     if (!tracks || tracks.length === 0) return tracks;
 
@@ -109,7 +115,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
       const albumB = (b.album || '').toLowerCase();
 
       if (q) {
-        // 1. Exact title match gets highest relevance (+100)
         if (titleA === q) scoreA += 100;
         else if (titleA.startsWith(q)) scoreA += 70;
         else if (titleA.includes(q)) scoreA += 40;
@@ -118,7 +123,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
         else if (titleB.startsWith(q)) scoreB += 70;
         else if (titleB.includes(q)) scoreB += 40;
 
-        // 2. Exact or primary artist match (+85)
         const primaryArtistA = artistA.split(',')[0].trim();
         const primaryArtistB = artistB.split(',')[0].trim();
         if (artistA === q || primaryArtistA === q) scoreA += 85;
@@ -129,11 +133,9 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
         else if (artistB.startsWith(q)) scoreB += 60;
         else if (artistB.includes(q)) scoreB += 45;
 
-        // 3. Album match (+15)
         if (albumA.includes(q)) scoreA += 15;
         if (albumB.includes(q)) scoreB += 15;
 
-        // 4. Token matches
         if (qTokens.length > 1) {
           const matchedA = qTokens.filter(t => titleA.includes(t) || artistA.includes(t)).length;
           const matchedB = qTokens.filter(t => titleB.includes(t) || artistB.includes(t)).length;
@@ -141,7 +143,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
           scoreB += (matchedB / qTokens.length) * 25;
         }
 
-        // 5. Down-rank compilation albums so original soundtrack/studio releases rank first
         const compilationTerms = ['best of', 'compilation', 'hits of', 'greatest hits', 'collection', 'vol.', 'volume', 'mashup'];
         const isCompA = compilationTerms.some(term => albumA.includes(term));
         const isCompB = compilationTerms.some(term => albumB.includes(term));
@@ -149,7 +150,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
         if (isCompB && !isCompA) scoreB -= 20;
       }
 
-      // Small personalization tie-breakers (capped so query relevance always leads)
       if (prefArtists.some(pa => artistA.includes(pa))) scoreA += 8;
       if (prefArtists.some(pb => artistB.includes(pb))) scoreB += 8;
 
@@ -165,7 +165,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
     });
   };
 
-  // Debounced search effect (only runs when query has text)
   useEffect(() => {
     if (!query.trim()) {
       setResults([]);
@@ -182,7 +181,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
         const data = await saavnApi.search(query.trim(), { page: 1 });
         const sorted = personalizeTracks(data.results || [], query.trim());
         setResults(sorted);
-        setSearchInfo(data);
         setHasMore(Boolean(data.hasMore));
       } catch (err) {
         console.error('Search error:', err);
@@ -194,7 +192,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
     return () => clearTimeout(handler);
   }, [query, userPreferences, likedSongs]);
 
-  // Load more paginated results
   const handleLoadMore = async () => {
     if (loadingMore || !hasMore || !query.trim()) return;
     setLoadingMore(true);
@@ -221,7 +218,6 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
     }
   };
 
-  // Live autocomplete suggestions with stale request cancellation
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -333,35 +329,48 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
   const isTopPlaying = topResult && currentTrack?.id === topResult.id && isPlaying;
 
   return (
-    <div className="page-container">
-      {/* 1. Search Header Input with Back Arrow (matching Spotify layout) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', maxWidth: '640px' }}>
+    <div className="page-container" style={{ gap: '24px' }}>
+      {/* 1. Echo Big Bold Search Title + Discovery Link */}
+      <div className="echo-page-header">
+        <div className="echo-page-title-wrap">
+          <span className="echo-page-eyebrow">Catalog &amp; Spotify Link Import</span>
+          <h1 className="echo-page-title">Search</h1>
+        </div>
+
         <button
-          onClick={() => navigate(-1)}
-          aria-label="Go back"
-          style={{
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text-primary)',
-            padding: '8px',
-            borderRadius: '50%',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0
-          }}
-          title="Back"
+          type="button"
+          onClick={() => navigate('/explore')}
+          className="echo-circle-btn"
+          title="Browse Explore"
         >
-          <ArrowLeft size={22} />
+          <Compass size={18} />
         </button>
+      </div>
+
+      {/* 2. Echo Frosted Pill Search Field (search page.png) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', maxWidth: '720px' }}>
+        {query.trim() && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setSearchParams({});
+              setResults([]);
+            }}
+            className="echo-circle-btn"
+            aria-label="Clear search"
+            title="Clear"
+          >
+            <ArrowLeft size={18} />
+          </button>
+        )}
 
         <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
           <Search
             size={18}
             style={{
               position: 'absolute',
-              left: '16px',
+              left: '18px',
               top: '50%',
               transform: 'translateY(-50%)',
               color: 'var(--text-muted)',
@@ -390,26 +399,25 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
               setRecentSearches(storage.getRecentSearches());
             }}
             onFocus={() => {
-              setIsDropdownOpen(true);
               setRecentSearches(storage.getRecentSearches());
+              if (query.trim()) setIsDropdownOpen(true);
             }}
-            placeholder="What do you want to listen to?"
-            autoFocus
+            placeholder="Artists, Songs, Lyrics or Spotify link"
             style={{
               width: '100%',
-              height: '46px',
-              padding: query.trim() ? '0 44px 0 46px' : '0 18px 0 46px',
+              height: '48px',
+              padding: query.trim() ? '0 46px 0 46px' : '0 20px 0 46px',
               borderRadius: 'var(--radius-full)',
-              backgroundColor: 'var(--bg-card)',
+              backgroundColor: 'var(--bg-input)',
               border: '1px solid var(--border-medium)',
               color: 'var(--text-primary)',
-              fontSize: '0.95rem',
-              boxShadow: 'var(--shadow-sm)'
+              fontSize: '0.94rem',
+              fontWeight: 500
             }}
           />
 
           {loading ? (
-            <div style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', zIndex: 2 }}>
+            <div style={{ position: 'absolute', right: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', zIndex: 2 }}>
               <Loader2 size={18} className="brand-logo-spin" />
             </div>
           ) : query.trim() ? (
@@ -418,6 +426,7 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
               onClick={() => {
                 setQuery('');
                 setSearchParams({});
+                setResults([]);
                 setSuggestions(null);
               }}
               style={{
@@ -425,23 +434,23 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
                 right: '14px',
                 top: '50%',
                 transform: 'translateY(-50%)',
-                background: 'transparent',
-                border: 'none',
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-full)',
                 color: 'var(--text-muted)',
-                cursor: 'pointer',
+                width: '28px',
+                height: '28px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: '4px',
                 zIndex: 2
               }}
               title="Clear search"
             >
-              <X size={18} />
+              <X size={15} />
             </button>
           ) : null}
 
-          {/* Smart Typo-Tolerant Suggestions Dropdown */}
           <SearchSuggestions
             query={query}
             suggestions={suggestions}
@@ -458,205 +467,213 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
         </div>
       </div>
 
-      {/* Recents Section: Rendered when search query is empty (matching Spotify layout) */}
+      {/* 3. Idle Browse State (Echo search page.png vivid gradient category cards + Recent Searches) */}
       {!query.trim() && (
-        <section style={{ marginTop: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-            <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
-              Recents
-            </h2>
-            {recentTracks.length > 0 && (
-              <button
-                onClick={handleClearAllRecents}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
-              >
-                Clear All
-              </button>
-            )}
-          </div>
-
-          {recentTracks.length === 0 ? (
-            <div style={{ padding: '48px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <Music size={40} style={{ marginBottom: '8px', opacity: 0.5 }} />
-              <p style={{ fontSize: '0.9rem', margin: 0 }}>No recent searches</p>
+        <>
+          <section>
+            <div className="echo-section-header">
+              <div className="echo-section-title-group">
+                <div>
+                  <span className="echo-section-eyebrow">Quick Discovery</span>
+                  <h2 className="echo-section-title">Browse Genres &amp; Vibes</h2>
+                </div>
+              </div>
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {recentTracks.map((track) => {
-                const liked = isLiked(track.id);
-                const isCurrent = currentTrack?.id === track.id;
 
+            <div className="echo-genre-grid">
+              {BROWSE_CATEGORIES.map((cat, idx) => {
+                const distinctRecent = recentTracks[idx]?.thumbnail;
+                const fallbackPoolImg = FEATURED_ARTISTS_POOL[idx % FEATURED_ARTISTS_POOL.length]?.image;
+                const tileImg = distinctRecent || fallbackPoolImg;
                 return (
-                  <div
-                    key={track.id}
-                    onClick={() => handlePlayRecent(track)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '10px 0',
-                      gap: '12px',
-                      cursor: 'pointer',
-                      borderBottom: '1px solid var(--border-subtle)',
-                      transition: 'background var(--transition-fast)'
-                    }}
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleSuggestionClick(cat.query)}
+                    className="echo-genre-tile"
+                    style={{ background: cat.gradient }}
                   >
-                    {/* Left: Thumbnail & Song Metadata */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flex: 1 }}>
+                    {tileImg && (
                       <img
-                        src={track.thumbnail || getTrackFallbackArtwork(track.title, track.artist)}
-                        alt={track.title}
-                        onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(track.title, track.artist))}
-                        style={{
-                          width: '48px',
-                          height: '48px',
-                          borderRadius: '4px',
-                          objectFit: 'cover',
-                          flexShrink: 0,
-                          backgroundColor: 'var(--bg-surface)'
-                        }}
+                        src={tileImg}
+                        alt=""
+                        className="echo-genre-tile-photo"
+                        loading="lazy"
                       />
-                      <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        <h4
-                          style={{
-                            margin: 0,
-                            fontSize: '0.95rem',
-                            fontWeight: 700,
-                            color: isCurrent ? 'var(--accent-solid)' : 'var(--text-primary)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis'
-                          }}
-                        >
-                          {track.title}
-                        </h4>
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: '0.8rem',
-                            color: 'var(--text-muted)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis'
-                          }}
-                        >
-                          Song • {track.artist}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Right: Plus (+) / Checkmark (✓) and Remove (✕) */}
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        onClick={() => toggleLike(track)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: liked ? '#1ed760' : 'var(--text-muted)',
-                          cursor: 'pointer',
-                          padding: '6px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transition: 'transform var(--transition-fast)'
-                        }}
-                        title={liked ? 'Saved to Liked Songs' : 'Save to Liked Songs'}
-                      >
-                        {liked ? (
-                          <CheckCircle2 size={21} fill="#1ed760" color="#000" />
-                        ) : (
-                          <PlusCircle size={21} />
-                        )}
-                      </button>
-
-                      <button
-                        onClick={() => handleRemoveRecentTrack(track.id)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--text-muted)',
-                          cursor: 'pointer',
-                          padding: '6px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center'
-                        }}
-                        title="Remove from recents"
-                      >
-                        <X size={19} />
-                      </button>
-                    </div>
-                  </div>
+                    )}
+                    <span className="echo-genre-tile-label">{cat.label}</span>
+                  </button>
                 );
               })}
             </div>
-          )}
-        </section>
+          </section>
+
+          <section>
+            <div className="echo-section-header">
+              <div className="echo-section-title-group">
+                <div>
+                  <span className="echo-section-eyebrow">Your Search History</span>
+                  <h2 className="echo-section-title">Recents</h2>
+                </div>
+              </div>
+              {recentTracks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAllRecents}
+                  className="echo-chip"
+                  style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+                >
+                  Clear All
+                </button>
+              )}
+            </div>
+
+            {recentTracks.length === 0 ? (
+              <div className="echo-settings-group" style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <Clock size={34} style={{ marginBottom: '8px', opacity: 0.45 }} />
+                <p style={{ fontSize: '0.9rem', fontWeight: 600, margin: 0 }}>No recent searches yet</p>
+              </div>
+            ) : (
+              <div className="echo-settings-group">
+                {recentTracks.map((track) => {
+                  const liked = isLiked(track.id);
+                  const isCurrent = currentTrack?.id === track.id;
+
+                  return (
+                    <div
+                      key={track.id}
+                      onClick={() => handlePlayRecent(track)}
+                      className="echo-settings-row"
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+                        <img
+                          src={track.thumbnail || getTrackFallbackArtwork(track.title, track.artist)}
+                          alt={track.title}
+                          onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(track.title, track.artist))}
+                          style={{
+                            width: '46px',
+                            height: '46px',
+                            borderRadius: 'var(--radius-sm)',
+                            objectFit: 'cover',
+                            flexShrink: 0
+                          }}
+                        />
+                        <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                          <div
+                            style={{
+                              fontSize: '0.92rem',
+                              fontWeight: 700,
+                              color: isCurrent ? 'var(--echo-accent)' : 'var(--text-primary)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}
+                          >
+                            {track.title}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '0.76rem',
+                              color: 'var(--text-muted)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}
+                          >
+                            Song • {track.artist}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleLike(track)}
+                          style={{
+                            color: liked ? 'var(--echo-accent)' : 'var(--text-muted)',
+                            padding: '6px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                          }}
+                          title={liked ? 'Saved to Liked Songs' : 'Save to Liked Songs'}
+                        >
+                          {liked ? <CheckCircle2 size={20} fill="currentColor" /> : <PlusCircle size={20} />}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRecentTrack(track.id)}
+                          className="echo-circle-btn"
+                          style={{ width: '30px', height: '30px' }}
+                          title="Remove from recents"
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
       )}
 
-      {/* 3. Active Search Results: Shown only when user has typed a query */}
+      {/* 4. Active Search Results */}
       {query.trim() && (
-        <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Empty state: clear and unambiguous when search returns no tracks */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
           {!loading && results.length === 0 ? (
             <div
+              className="echo-settings-group"
               style={{
-                padding: '64px 20px',
+                padding: '56px 20px',
                 textAlign: 'center',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                justifyContent: 'center',
                 gap: '12px',
                 color: 'var(--text-muted)'
               }}
             >
-              <Music size={44} strokeWidth={1.5} style={{ opacity: 0.4, marginBottom: '4px' }} />
+              <Music size={40} strokeWidth={1.5} style={{ opacity: 0.4 }} />
               <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)', fontWeight: 700 }}>
                 No results found for &ldquo;{query}&rdquo;
               </h3>
-              <p style={{ margin: 0, fontSize: '0.88rem', maxWidth: '420px', lineHeight: 1.5 }}>
-                Please check your spelling, try searching for the artist or album name, or browse popular tracks.
+              <p style={{ margin: 0, fontSize: '0.86rem', maxWidth: '420px', lineHeight: 1.5 }}>
+                Check your spelling or try an artist, album, mood, or paste a public Spotify link.
               </p>
             </div>
           ) : (
             <>
-              {/* Top Result Card if available */}
+              {/* Top Result Glass Card */}
               {topResult && (
-                <div className="search-top-result-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '20px' }}>
-                  <div>
-                    <h3 style={{ fontSize: '1.15rem', fontWeight: 700, marginBottom: '12px' }}>Top Result</h3>
-                    <div
-                      className="search-top-result-card"
-                      onClick={() => {
-                        const updated = storage.addRecentSearchTrack(topResult);
-                        setRecentTracks(updated);
-                        if (currentTrack?.id === topResult.id) togglePlay();
-                        else playTrack(topResult, createSingleTrackQueue(topResult), { searchQuery: query });
-                      }}
-                      style={{
-                        backgroundColor: 'var(--bg-card)',
-                        borderRadius: 'var(--radius-xl)',
-                        padding: '20px',
-                        border: '1px solid var(--border-medium)',
-                        boxShadow: 'var(--shadow-sm)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '14px',
-                        cursor: 'pointer',
-                        position: 'relative'
-                      }}
-                    >
+                <section>
+                  <EchoSectionHeader eyebrow="Best Match" title="Top Result" />
+                  <div
+                    className="echo-glass"
+                    onClick={() => {
+                      const updated = storage.addRecentSearchTrack(topResult);
+                      setRecentTracks(updated);
+                      if (currentTrack?.id === topResult.id) togglePlay();
+                      else playTrack(topResult, createSingleTrackQueue(topResult), { searchQuery: query });
+                    }}
+                    style={{
+                      borderRadius: 'var(--radius-2xl)',
+                      padding: '20px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '16px',
+                      cursor: 'pointer',
+                      maxWidth: '580px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0, flex: 1 }}>
                       <img
                         src={topResult.thumbnail || getTrackFallbackArtwork(topResult.title, topResult.artist)}
                         alt={topResult.title}
@@ -664,96 +681,82 @@ export default function SearchPage({ onOpenSettings, onOpenAddToPlaylist, onOpen
                         style={{
                           width: '84px',
                           height: '84px',
-                          borderRadius: 'var(--radius-md)',
-                          objectFit: 'cover'
+                          borderRadius: 'var(--radius-lg)',
+                          objectFit: 'cover',
+                          flexShrink: 0,
+                          boxShadow: 'var(--shadow-sm)'
                         }}
                       />
 
-                      <div>
-                        <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: '0 0 4px', lineHeight: 1.2 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.3rem', fontWeight: 800, margin: '0 0 4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {topResult.title}
                         </h2>
-                        <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
-                          {topResult.artist} • <span style={{ textTransform: 'uppercase', fontSize: '0.7rem', padding: '2px 8px', borderRadius: 'var(--radius-full)', backgroundColor: 'var(--accent-subtle)' }}>Song</span>
-                        </span>
-                      </div>
-
-                      <div style={{ position: 'absolute', bottom: '20px', right: '20px' }}>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const updated = storage.addRecentSearchTrack(topResult);
-                            setRecentTracks(updated);
-                            if (currentTrack?.id === topResult.id) togglePlay();
-                            else playTrack(topResult, createSingleTrackQueue(topResult), { searchQuery: query });
-                          }}
-                          style={{
-                            width: '44px',
-                            height: '44px',
-                            borderRadius: '50%',
-                            backgroundColor: 'var(--accent-solid)',
-                            color: 'var(--accent-text)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            boxShadow: 'var(--shadow-md)'
-                          }}
-                        >
-                          <Play size={20} fill="currentColor" style={{ marginLeft: isTopPlaying ? 0 : '2px' }} />
-                        </button>
+                        <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                          {topResult.artist} • <span style={{ textTransform: 'uppercase', fontSize: '0.68rem', padding: '2px 8px', borderRadius: 'var(--radius-full)', backgroundColor: 'var(--glass-pill)' }}>Song</span>
+                        </div>
                       </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const updated = storage.addRecentSearchTrack(topResult);
+                        setRecentTracks(updated);
+                        if (currentTrack?.id === topResult.id) togglePlay();
+                        else playTrack(topResult, createSingleTrackQueue(topResult), { searchQuery: query });
+                      }}
+                      style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '16px',
+                        backgroundColor: 'var(--accent-solid)',
+                        color: 'var(--accent-text)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        boxShadow: 'var(--shadow-md)',
+                        flexShrink: 0
+                      }}
+                    >
+                      <Play size={20} fill="currentColor" style={{ marginLeft: isTopPlaying ? 0 : '2px' }} />
+                    </button>
                   </div>
-                </div>
+                </section>
               )}
 
-              {/* Songs List */}
-              <div>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 700, marginBottom: '12px' }}>
-                  Songs
-                </h3>
+              {/* Songs Table */}
+              <section>
+                <EchoSectionHeader eyebrow={`${results.length} matches`} title="Songs" />
 
-                <div style={{ backgroundColor: 'var(--bg-card)', borderRadius: 'var(--radius-lg)', padding: '10px', border: '1px solid var(--border-subtle)' }}>
-                  <TrackList
-                    tracks={results}
-                    onOpenAddToPlaylist={onOpenAddToPlaylist}
-                    onTrackPlay={(track) => playTrack(track, createSingleTrackQueue(track), { searchQuery: query })}
-                  />
+                <TrackList
+                  tracks={results}
+                  onOpenAddToPlaylist={onOpenAddToPlaylist}
+                  onTrackPlay={(track) => playTrack(track, createSingleTrackQueue(track), { searchQuery: query })}
+                />
 
-                  {/* Pagination: Load More Button */}
-                  {hasMore && (
-                    <div style={{ display: 'flex', justifyContent: 'center', padding: '16px 0 8px' }}>
-                      <button
-                        onClick={handleLoadMore}
-                        disabled={loadingMore}
-                        style={{
-                          padding: '10px 24px',
-                          borderRadius: 'var(--radius-full)',
-                          backgroundColor: 'var(--bg-surface)',
-                          border: '1px solid var(--border-medium)',
-                          color: 'var(--text-primary)',
-                          fontSize: '0.88rem',
-                          fontWeight: 600,
-                          cursor: loadingMore ? 'not-allowed' : 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          transition: 'background var(--transition-fast)'
-                        }}
-                      >
-                        {loadingMore ? (
-                          <>
-                            <Loader2 size={16} className="brand-logo-spin" />
-                            <span>Loading more...</span>
-                          </>
-                        ) : (
-                          <span>Load more songs</span>
-                        )}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
+                {hasMore && (
+                  <div style={{ display: 'flex', justifyContent: 'center', padding: '18px 0 6px' }}>
+                    <button
+                      type="button"
+                      onClick={handleLoadMore}
+                      disabled={loadingMore}
+                      className="echo-chip"
+                      style={{ padding: '10px 24px', color: 'var(--text-primary)' }}
+                    >
+                      {loadingMore ? (
+                        <>
+                          <Loader2 size={15} className="brand-logo-spin" />
+                          <span>Loading more...</span>
+                        </>
+                      ) : (
+                        <span>Load more songs</span>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </section>
             </>
           )}
         </div>

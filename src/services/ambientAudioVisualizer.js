@@ -7,6 +7,9 @@ let sharedAnalyser = null;
 let sharedSourceNode = null;
 let connectedElement = null;
 let frequencyDataArray = null;
+let dspInputNode = null;
+let dspOutputNode = null;
+let activeChainBuilder = null;
 
 // Smoothed metrics state
 let smoothedBass = 0;
@@ -15,6 +18,69 @@ let smoothedTreble = 0;
 let smoothedEnergy = 0;
 let beatPulse = 0;
 let bassHistoryAvg = 0.2;
+
+function wireAudioGraph() {
+  if (!sharedSourceNode || !sharedAnalyser || !sharedAudioContext) return;
+
+  try {
+    sharedSourceNode.disconnect();
+  } catch {}
+  try {
+    if (dspOutputNode) dspOutputNode.disconnect();
+  } catch {}
+
+  if (dspInputNode && dspOutputNode) {
+    sharedSourceNode.connect(dspInputNode);
+    dspOutputNode.connect(sharedAnalyser);
+  } else {
+    sharedSourceNode.connect(sharedAnalyser);
+  }
+
+  try {
+    sharedAnalyser.disconnect();
+  } catch {}
+  sharedAnalyser.connect(sharedAudioContext.destination);
+}
+
+/**
+ * Registers or updates an optional DSP chain (such as an Equalizer) between the single
+ * MediaElementAudioSourceNode and the shared AnalyserNode -> destination.
+ */
+export function setAudioGraphProcessor(builderFn) {
+  activeChainBuilder = typeof builderFn === 'function' ? builderFn : null;
+
+  if (!sharedAudioContext || !sharedSourceNode || !sharedAnalyser) {
+    return null;
+  }
+
+  if (!activeChainBuilder) {
+    dspInputNode = null;
+    dspOutputNode = null;
+    wireAudioGraph();
+    return null;
+  }
+
+  const built = activeChainBuilder(sharedAudioContext);
+  if (built && built.input && built.output) {
+    dspInputNode = built.input;
+    dspOutputNode = built.output;
+    wireAudioGraph();
+    return built;
+  }
+
+  dspInputNode = null;
+  dspOutputNode = null;
+  wireAudioGraph();
+  return null;
+}
+
+export function getAudioGraphStatus() {
+  return {
+    isConnected: Boolean(sharedSourceNode && sharedAudioContext),
+    hasDspChain: Boolean(dspInputNode && dspOutputNode),
+    contextState: sharedAudioContext?.state || 'uninitialized'
+  };
+}
 
 /**
  * Initializes or retrieves the singleton Web Audio API analyser attached to NOIR's <audio> element.
@@ -25,6 +91,12 @@ export function initAudioVisualizer(audioElement) {
     audioElement = document.getElementById('noir-audio-element');
   }
   if (!audioElement) return null;
+
+  // Never attach MediaElementAudioSourceNode if the current audio element fell back to non-CORS playback
+  // (browsers output silence from a MediaElementAudioSourceNode when CORS was stripped).
+  if (audioElement.dataset?.noirCorsBypassed === 'true' && !sharedSourceNode) {
+    return null;
+  }
 
   try {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -46,8 +118,14 @@ export function initAudioVisualizer(audioElement) {
         sharedAnalyser.fftSize = 128; // 64 frequency bins (0..63) - lightweight & responsive
         sharedAnalyser.smoothingTimeConstant = 0.82; // Natural acoustic inertia without jitter
 
-        sharedSourceNode.connect(sharedAnalyser);
-        sharedAnalyser.connect(sharedAudioContext.destination);
+        if (activeChainBuilder) {
+          const built = activeChainBuilder(sharedAudioContext);
+          if (built && built.input && built.output) {
+            dspInputNode = built.input;
+            dspOutputNode = built.output;
+          }
+        }
+        wireAudioGraph();
         connectedElement = audioElement;
 
         frequencyDataArray = new Uint8Array(sharedAnalyser.frequencyBinCount);

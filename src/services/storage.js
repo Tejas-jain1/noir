@@ -5,6 +5,7 @@ const KEYS = {
   PLAYLISTS: 'noir_playlists',
   RECENTLY_PLAYED: 'noir_recently_played',
   SKIPPED_TRACKS: 'noir_skipped_tracks',
+  EXCLUDED_TRACKS: 'noir_excluded_tracks',
   AUTOPLAY: 'noir_autoplay_enabled',
   SETTINGS: 'noir_settings',
   QUEUE: 'noir_saved_queue',
@@ -308,5 +309,119 @@ export const storage = {
     } catch (e) {
       console.error('Error saving user preferences', e);
     }
+  },
+
+  // Explicitly excluded ("Not interested / Don't recommend") tracks scoped per user
+  getExcludedTracks: (userId = 'guest') => {
+    try {
+      const data = localStorage.getItem(`${KEYS.EXCLUDED_TRACKS}_${userId}`);
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed) ? parsed.map(sanitizeTrackArtwork) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  addExcludedTrack: (track, userId = 'guest') => {
+    if (!track?.id) return [];
+    const current = storage.getExcludedTracks(userId);
+    const updated = [track, ...current.filter(item => item?.id !== track.id)].slice(0, 200);
+    try {
+      localStorage.setItem(`${KEYS.EXCLUDED_TRACKS}_${userId}`, JSON.stringify(updated));
+    } catch (e) {
+      console.error('Error saving excluded tracks', e);
+    }
+    return updated;
+  },
+
+  removeExcludedTrack: (trackId, userId = 'guest') => {
+    const current = storage.getExcludedTracks(userId);
+    const updated = current.filter(item => item?.id !== trackId);
+    try {
+      localStorage.setItem(`${KEYS.EXCLUDED_TRACKS}_${userId}`, JSON.stringify(updated));
+    } catch {}
+    return updated;
+  },
+
+  // Portable Library Backup Export & Strict Validation (Echo Music BackupRestore adaptation)
+  createLibraryBackupPayload: ({
+    likedSongs = [],
+    playlists = [],
+    recentlyPlayed = [],
+    excludedTracks = [],
+    userPreferences = null
+  } = {}) => ({
+    app: 'NOIR',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      likedSongs: Array.isArray(likedSongs) ? likedSongs.filter(t => t && t.id && t.title) : [],
+      playlists: Array.isArray(playlists) ? playlists.filter(p => p && p.id && p.name) : [],
+      recentlyPlayed: Array.isArray(recentlyPlayed) ? recentlyPlayed.filter(t => t && t.id && t.title) : [],
+      excludedTracks: Array.isArray(excludedTracks) ? excludedTracks.filter(t => t && t.id && t.title) : [],
+      userPreferences: userPreferences && typeof userPreferences === 'object' ? userPreferences : null
+    }
+  }),
+
+  validateLibraryBackupPayload: (rawInput) => {
+    let parsed = rawInput;
+    if (typeof rawInput === 'string') {
+      try {
+        parsed = JSON.parse(rawInput);
+      } catch {
+        return { valid: false, error: 'Invalid JSON file format.' };
+      }
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { valid: false, error: 'Backup file must contain a JSON object.' };
+    }
+    if (parsed.app !== 'NOIR' || typeof parsed.version !== 'number') {
+      return { valid: false, error: 'Unrecognized backup file. Expected a NOIR backup.' };
+    }
+    const payload = parsed.data;
+    if (!payload || typeof payload !== 'object') {
+      return { valid: false, error: 'Backup file is missing library data.' };
+    }
+
+    const isValidTrack = (t) => Boolean(t && typeof t === 'object' && typeof t.id === 'string' && t.id.trim() && typeof t.title === 'string');
+    const isValidPlaylist = (p) => Boolean(p && typeof p === 'object' && typeof p.id === 'string' && p.id.trim() && typeof p.name === 'string');
+
+    const likedSongs = Array.isArray(payload.likedSongs)
+      ? payload.likedSongs.filter(isValidTrack).map(sanitizeTrackArtwork)
+      : [];
+    const playlists = Array.isArray(payload.playlists)
+      ? payload.playlists.filter(isValidPlaylist).map(pl => ({
+        ...pl,
+        tracks: Array.isArray(pl.tracks) ? pl.tracks.filter(isValidTrack).map(sanitizeTrackArtwork) : []
+      }))
+      : [];
+    const recentlyPlayed = Array.isArray(payload.recentlyPlayed)
+      ? payload.recentlyPlayed.filter(isValidTrack).map(sanitizeTrackArtwork)
+      : [];
+    const excludedTracks = Array.isArray(payload.excludedTracks)
+      ? payload.excludedTracks.filter(isValidTrack).map(sanitizeTrackArtwork)
+      : [];
+
+    if (
+      payload.likedSongs === undefined &&
+      payload.playlists === undefined &&
+      payload.recentlyPlayed === undefined
+    ) {
+      return { valid: false, error: 'Backup file contains no restorable playlists, likes, or history.' };
+    }
+
+    return {
+      valid: true,
+      data: {
+        likedSongs,
+        playlists,
+        recentlyPlayed,
+        excludedTracks,
+        userPreferences: payload.userPreferences && typeof payload.userPreferences === 'object'
+          ? payload.userPreferences
+          : null
+      }
+    };
   }
 };

@@ -37,6 +37,7 @@ export function LibraryProvider({ children }) {
   const [libraryOwnerId, setLibraryOwnerId] = useState(null);
   const [settings, setSettings] = useState(() => storage.getSettings());
   const [userPreferences, setUserPreferences] = useState(() => storage.getUserPreferences('guest'));
+  const [excludedTracks, setExcludedTracks] = useState(() => storage.getExcludedTracks('guest'));
   const [isInterestPickerOpen, setIsInterestPickerOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
 
@@ -78,6 +79,7 @@ export function LibraryProvider({ children }) {
         setPlaylists(cloudPlaylists);
         setUserPreferences(cloudPrefs);
         setRecentlyPlayed(sanitizeHistory(cloudHistory));
+        setExcludedTracks(storage.getExcludedTracks(currentUser.id));
         setLibraryOwnerId(currentUser.id);
         if (!cloudPrefs || !cloudPrefs.onboarding_completed) setIsInterestPickerOpen(true);
         return;
@@ -101,6 +103,7 @@ export function LibraryProvider({ children }) {
       setPlaylists(guestPlaylists);
       setRecentlyPlayed(guestHistory);
       setUserPreferences(storage.getUserPreferences('guest'));
+      setExcludedTracks(storage.getExcludedTracks('guest'));
       setLibraryOwnerId('guest');
       storage.saveRecentlyPlayed(guestHistory, 'guest');
       if (guestHistory.length !== offlineHistory.length) offlineStorage.setHistory(guestHistory);
@@ -183,6 +186,34 @@ export function LibraryProvider({ children }) {
     });
 
     showToast(`Created playlist "${newPlaylist.name}"`, 'success');
+    return newPlaylist;
+  }, [playlists.length, user, showToast]);
+
+  const createPlaylistWithTracks = useCallback((name, description = '', tracks = []) => {
+    const validTracks = Array.isArray(tracks) ? tracks.filter(t => t && t.id && t.title) : [];
+    const firstThumb = validTracks.find(t => t.thumbnail)?.thumbnail || '';
+    const newPlaylist = {
+      id: 'pl-' + Date.now(),
+      name: String(name || '').trim() || 'Queue Mix #' + (playlists.length + 1),
+      description: String(description || '').trim(),
+      coverUrl: firstThumb,
+      thumbnail: firstThumb,
+      createdAt: new Date().toISOString(),
+      tracks: validTracks
+    };
+
+    setPlaylists(prev => {
+      const updated = [newPlaylist, ...prev];
+      const ownerId = user?.id || 'guest';
+      storage.savePlaylists(updated, ownerId);
+      if (ownerId === 'guest') offlineStorage.setPlaylists(updated);
+      if (user) {
+        supabaseService.savePlaylist(newPlaylist, user.id);
+      }
+      return updated;
+    });
+
+    showToast(`Saved "${newPlaylist.name}" (${validTracks.length} tracks)`, 'success');
     return newPlaylist;
   }, [playlists.length, user, showToast]);
 
@@ -356,6 +387,97 @@ export function LibraryProvider({ children }) {
     }
   }, [showToast]);
 
+  // Exclude / Unexclude track from recommendations ("Not interested")
+  const excludeTrack = useCallback((track) => {
+    if (!track?.id) return;
+    const ownerId = user?.id || 'guest';
+    const updated = storage.addExcludedTrack(track, ownerId);
+    setExcludedTracks(updated);
+    showToast(`Won't recommend "${track.title}"`, 'info');
+  }, [user?.id, showToast]);
+
+  const unexcludeTrack = useCallback((trackId) => {
+    if (!trackId) return;
+    const ownerId = user?.id || 'guest';
+    const updated = storage.removeExcludedTrack(trackId, ownerId);
+    setExcludedTracks(updated);
+  }, [user?.id]);
+
+  // Portable Backup & Restore (Echo Music BackupRestore adaptation)
+  const exportLibraryBackup = useCallback(() => {
+    return storage.createLibraryBackupPayload({
+      likedSongs,
+      playlists,
+      recentlyPlayed,
+      excludedTracks,
+      userPreferences
+    });
+  }, [likedSongs, playlists, recentlyPlayed, excludedTracks, userPreferences]);
+
+  const restoreLibraryBackup = useCallback(async (rawInput) => {
+    const validation = storage.validateLibraryBackupPayload(rawInput);
+    if (!validation.valid) {
+      showToast(validation.error || 'Invalid backup file', 'error');
+      return { success: false, error: validation.error };
+    }
+
+    const ownerId = user?.id || 'guest';
+    const incoming = validation.data;
+
+    const mergeById = (existingList, incomingList) => {
+      const seen = new Set((existingList || []).map(item => item?.id).filter(Boolean));
+      const additions = (incomingList || []).filter(item => item?.id && !seen.has(item.id));
+      return [...(existingList || []), ...additions];
+    };
+
+    const mergedLikes = mergeById(likedSongs, incoming.likedSongs);
+    const mergedPlaylists = mergeById(playlists, incoming.playlists);
+    const mergedHistory = sanitizeHistory(mergeById(recentlyPlayed, incoming.recentlyPlayed)).slice(0, 50);
+
+    setLikedSongs(mergedLikes);
+    setPlaylists(mergedPlaylists);
+    setRecentlyPlayed(mergedHistory);
+
+    storage.saveLikedSongs(mergedLikes, ownerId);
+    storage.savePlaylists(mergedPlaylists, ownerId);
+    storage.saveRecentlyPlayed(mergedHistory, ownerId);
+    if (ownerId === 'guest') {
+      offlineStorage.setLikedSongs(mergedLikes);
+      offlineStorage.setPlaylists(mergedPlaylists);
+      offlineStorage.setHistory(mergedHistory);
+    }
+
+    if (incoming.excludedTracks?.length > 0) {
+      let nextExcluded = excludedTracks;
+      for (const item of incoming.excludedTracks) {
+        nextExcluded = storage.addExcludedTrack(item, ownerId);
+      }
+      setExcludedTracks(nextExcluded);
+    }
+
+    if (user?.id) {
+      const existingPlaylistIds = new Set(playlists.map(p => p.id));
+      const newPlaylists = mergedPlaylists.filter(p => !existingPlaylistIds.has(p.id));
+      for (const pl of newPlaylists) {
+        try { await supabaseService.savePlaylist(pl, user.id); } catch {}
+      }
+      const existingLikeIds = new Set(likedSongs.map(t => t.id));
+      const newLikes = mergedLikes.filter(t => !existingLikeIds.has(t.id));
+      for (const song of newLikes) {
+        try { await supabaseService.toggleLikeTrack(song, true, user.id); } catch {}
+      }
+    }
+
+    const addedCount = (mergedLikes.length - likedSongs.length) + (mergedPlaylists.length - playlists.length);
+    showToast(
+      addedCount > 0
+        ? `Backup restored (${addedCount} new items merged safely)`
+        : 'Backup verified — your library is already up to date',
+      'success'
+    );
+    return { success: true, addedCount };
+  }, [user, likedSongs, playlists, recentlyPlayed, excludedTracks, showToast]);
+
   return (
     <LibraryContext.Provider
       value={{
@@ -366,6 +488,7 @@ export function LibraryProvider({ children }) {
         playlists,
         setPlaylists,
         recentlyPlayed,
+        excludedTracks,
         libraryOwnerId,
         settings,
         userPreferences,
@@ -379,6 +502,7 @@ export function LibraryProvider({ children }) {
         isLiked,
         toggleLike,
         createPlaylist,
+        createPlaylistWithTracks,
         importSpotifyPlaylist,
         updatePlaylist,
         deletePlaylist,
@@ -386,7 +510,11 @@ export function LibraryProvider({ children }) {
         removeTrackFromPlaylist,
         addToRecent,
         clearRecentlyPlayed,
-        updateSettings
+        updateSettings,
+        excludeTrack,
+        unexcludeTrack,
+        exportLibraryBackup,
+        restoreLibraryBackup
       }}
     >
       {children}

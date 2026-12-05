@@ -35,18 +35,18 @@ export default function LikedSongs({ onOpenAddToPlaylist }) {
   };
 
   return (
-    <div className="page-container">
-      {/* Hero Header */}
+    <div className="page-container" style={{ gap: '24px' }}>
+      {/* Echo Warm Rose Glass Hero Banner */}
       <div
         className="playlist-header-banner"
         style={{
           display: 'flex',
           alignItems: 'flex-end',
-          gap: '28px',
-          padding: '36px',
-          borderRadius: 'var(--radius-xl)',
-          backgroundColor: 'var(--bg-secondary)',
-          border: '1px solid var(--border-medium)',
+          gap: '24px',
+          padding: '32px',
+          borderRadius: 'var(--radius-2xl)',
+          background: 'linear-gradient(135deg, rgba(237, 85, 100, 0.24) 0%, var(--bg-card) 100%)',
+          border: '1px solid var(--echo-accent-border)',
           boxShadow: 'var(--shadow-md)',
           flexWrap: 'wrap'
         }}
@@ -54,30 +54,30 @@ export default function LikedSongs({ onOpenAddToPlaylist }) {
         <div
           className="playlist-header-artwork"
           style={{
-            width: '140px',
-            height: '140px',
-            borderRadius: 'var(--radius-lg)',
-            backgroundColor: 'var(--accent-solid)',
-            color: 'var(--accent-text)',
+            width: '132px',
+            height: '132px',
+            borderRadius: 'var(--radius-xl)',
+            backgroundColor: 'var(--echo-accent)',
+            color: '#ffffff',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: 'var(--shadow-md)',
+            boxShadow: '0 14px 32px rgba(237, 85, 100, 0.35)',
             flexShrink: 0
           }}
         >
-          <Heart size={64} fill="currentColor" />
+          <Heart size={56} fill="currentColor" />
         </div>
 
         <div className="playlist-header-content" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-muted)' }}>
-            Playlist
+          <span className="echo-page-eyebrow" style={{ color: 'var(--echo-accent)' }}>
+            Favorites Collection
           </span>
-          <h1 style={{ fontSize: 'clamp(1.75rem, 4vw, 3rem)', fontWeight: 800, margin: 0 }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(1.75rem, 4vw, 2.9rem)', fontWeight: 800, margin: 0 }}>
             Liked Songs
           </h1>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>You</span>
+            <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>You</span>
             <span>•</span>
             <span>{likedSongs.length} {likedSongs.length === 1 ? 'song' : 'songs'}</span>
             {totalMinutes > 0 && (
@@ -91,68 +91,60 @@ export default function LikedSongs({ onOpenAddToPlaylist }) {
       </div>
 
       {/* Action Controls & Search Within */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <button
+            type="button"
             onClick={handlePlayAll}
             disabled={likedSongs.length === 0}
             style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '50%',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '11px 22px',
+              borderRadius: 'var(--radius-full)',
               backgroundColor: 'var(--accent-solid)',
               color: 'var(--accent-text)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              fontSize: '0.86rem',
+              fontWeight: 700,
               boxShadow: 'var(--shadow-sm)',
               opacity: likedSongs.length === 0 ? 0.5 : 1,
               cursor: likedSongs.length === 0 ? 'not-allowed' : 'pointer'
             }}
-            title="Play All"
           >
-            <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />
+            <Play size={16} fill="currentColor" />
+            <span>Play All</span>
           </button>
 
           <button
+            type="button"
             onClick={handleShuffleAll}
             disabled={likedSongs.length === 0}
-            style={{
-              padding: '10px 18px',
-              borderRadius: 'var(--radius-full)',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-medium)',
-              color: 'var(--text-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '0.85rem',
-              fontWeight: 600,
-              opacity: likedSongs.length === 0 ? 0.5 : 1
-            }}
+            className="echo-chip"
+            style={{ padding: '10px 18px', color: 'var(--text-primary)' }}
           >
-            <Shuffle size={16} />
+            <Shuffle size={15} />
             <span>Shuffle</span>
           </button>
         </div>
 
         {likedSongs.length > 0 && (
-          <div className="banner-search-wrapper" style={{ position: 'relative', width: '220px' }}>
-            <Search size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+          <div className="banner-search-wrapper" style={{ position: 'relative', width: '240px' }}>
+            <Search size={15} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
             <input
               type="text"
-              placeholder="Search in liked songs..."
+              placeholder="Filter liked songs..."
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
               style={{
                 width: '100%',
-                height: '36px',
-                padding: '0 12px 0 34px',
+                height: '38px',
+                padding: '0 14px 0 38px',
                 borderRadius: 'var(--radius-full)',
-                backgroundColor: 'var(--bg-card)',
-                border: '1px solid var(--border-subtle)',
+                backgroundColor: 'var(--bg-input)',
+                border: '1px solid var(--border-medium)',
                 color: 'var(--text-primary)',
-                fontSize: '0.8rem'
+                fontSize: '0.82rem'
               }}
             />
           </div>
@@ -160,37 +152,36 @@ export default function LikedSongs({ onOpenAddToPlaylist }) {
       </div>
 
       {/* Track List */}
-      <div style={{ backgroundColor: 'var(--bg-card)', borderRadius: 'var(--radius-xl)', padding: '12px', border: '1px solid var(--border-subtle)' }}>
-        {likedSongs.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px' }}>
-            <Heart size={48} strokeWidth={1.5} />
-            <h3 style={{ fontSize: '1.2rem', color: 'var(--text-primary)' }}>Songs you like will appear here</h3>
-            <p style={{ fontSize: '0.875rem', maxWidth: '360px', margin: 0 }}>
-              Save tracks by tapping the heart icon anywhere in the app to curate your personal favorites collection.
-            </p>
-            <button
-              onClick={() => navigate('/search')}
-              style={{
-                marginTop: '10px',
-                padding: '10px 20px',
-                borderRadius: 'var(--radius-full)',
-                backgroundColor: 'var(--accent-solid)',
-                color: 'var(--accent-text)',
-                fontWeight: 600,
-                fontSize: '0.875rem'
-              }}
-            >
-              Explore Music
-            </button>
-          </div>
-        ) : (
-          <TrackList
-            tracks={filteredSongs}
-            onOpenAddToPlaylist={onOpenAddToPlaylist}
-            emptyMessage={filterQuery ? `No liked songs match "${filterQuery}".` : "No liked songs found."}
-          />
-        )}
-      </div>
+      {likedSongs.length === 0 ? (
+        <div className="echo-settings-group" style={{ textAlign: 'center', padding: '56px 20px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+          <Heart size={44} strokeWidth={1.5} style={{ color: 'var(--echo-accent)' }} />
+          <h3 style={{ fontSize: '1.15rem', color: 'var(--text-primary)', margin: 0 }}>Songs you like will appear here</h3>
+          <p style={{ fontSize: '0.875rem', maxWidth: '360px', margin: 0 }}>
+            Tap the heart icon on any song to save it to your favorites collection.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/search')}
+            style={{
+              marginTop: '6px',
+              padding: '10px 22px',
+              borderRadius: 'var(--radius-full)',
+              backgroundColor: 'var(--accent-solid)',
+              color: 'var(--accent-text)',
+              fontWeight: 700,
+              fontSize: '0.86rem'
+            }}
+          >
+            Explore Music
+          </button>
+        </div>
+      ) : (
+        <TrackList
+          tracks={filteredSongs}
+          onOpenAddToPlaylist={onOpenAddToPlaylist}
+          emptyMessage={filterQuery ? `No liked songs match "${filterQuery}".` : 'No liked songs found.'}
+        />
+      )}
     </div>
   );
 }

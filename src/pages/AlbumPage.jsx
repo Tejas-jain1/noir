@@ -35,9 +35,8 @@ export default function AlbumPage({ onOpenAddToPlaylist }) {
           return;
         }
 
-        // Check if query matches a known track in mock catalog
         const cleanLower = decodedId.toLowerCase().replace(/[-_]+/g, ' ');
-        const mockMatches = MOCK_TRACKS.filter(t => 
+        const mockMatches = MOCK_TRACKS.filter(t =>
           (t.album && t.album.toLowerCase().includes(cleanLower)) ||
           t.title.toLowerCase().includes(cleanLower) ||
           t.id === decodedId
@@ -55,7 +54,6 @@ export default function AlbumPage({ onOpenAddToPlaylist }) {
             });
             setAlbumTracks(mockMatches);
           } else {
-            // Clean fallback using the requested ID without fabricating unrelated album
             setAlbumMeta({
               id: decodedId,
               title: decodedId.replace(/[-_]+/g, ' '),
@@ -109,54 +107,74 @@ export default function AlbumPage({ onOpenAddToPlaylist }) {
   };
 
   return (
-    <div className="page-container">
-      {/* Back Button */}
+    <div className="page-container" style={{ gap: '24px' }}>
       <div>
         <button
+          type="button"
           onClick={() => navigate(-1)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '0.85rem',
-            color: 'var(--text-secondary)',
-            padding: '4px 8px',
-            borderRadius: 'var(--radius-sm)',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer'
-          }}
+          className="echo-chip"
+          style={{ padding: '7px 14px' }}
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={15} />
           <span>Back</span>
         </button>
       </div>
 
-      {/* Album Header Banner */}
+      {/* Echo Blurred Artwork Hero Banner */}
       <section
         className="playlist-header-banner"
         style={{
-          borderRadius: 'var(--radius-xl)',
-          backgroundColor: 'var(--bg-secondary)',
+          position: 'relative',
+          overflow: 'hidden',
+          borderRadius: 'var(--radius-2xl)',
+          backgroundColor: '#121218',
           border: '1px solid var(--border-medium)',
-          padding: '36px',
+          padding: '32px',
           display: 'flex',
           alignItems: 'center',
-          gap: '28px',
-          boxShadow: 'var(--shadow-md)'
+          gap: '24px',
+          boxShadow: 'var(--shadow-md)',
+          color: '#ffffff'
         }}
       >
+        <img
+          src={albumArtwork}
+          alt=""
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            filter: 'blur(48px) saturate(145%) brightness(0.42)',
+            transform: 'scale(1.2)',
+            pointerEvents: 'none'
+          }}
+        />
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'linear-gradient(125deg, rgba(10,10,16,0.52) 0%, rgba(10,10,16,0.88) 100%)',
+            pointerEvents: 'none'
+          }}
+        />
+
         <div
           className="playlist-header-artwork"
           style={{
+            position: 'relative',
+            zIndex: 2,
             width: '140px',
             height: '140px',
-            borderRadius: 'var(--radius-lg)',
+            borderRadius: 'var(--radius-xl)',
             overflow: 'hidden',
             flexShrink: 0,
-            boxShadow: 'var(--shadow-md)',
-            border: '1px solid var(--border-medium)',
-            backgroundColor: 'var(--bg-surface)'
+            boxShadow: '0 14px 32px rgba(0, 0, 0, 0.5)',
+            border: '1px solid rgba(255, 255, 255, 0.22)',
+            backgroundColor: 'rgba(255, 255, 255, 0.08)'
           }}
         >
           <img
@@ -167,22 +185,27 @@ export default function AlbumPage({ onOpenAddToPlaylist }) {
           />
         </div>
 
-        <div className="playlist-header-content" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-muted)' }}>
-            Studio Album
-          </span>
+        <div className="playlist-header-content" style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '9999px', backgroundColor: 'rgba(255,255,255,0.12)', width: 'fit-content' }}>
+            <Disc size={13} />
+            <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#ffffff' }}>
+              Studio Album
+            </span>
+          </div>
 
-          <h1 style={{ fontSize: 'clamp(1.75rem, 4vw, 3rem)', fontWeight: 800, margin: 0, lineHeight: 1.1 }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(1.65rem, 4vw, 2.8rem)', fontWeight: 800, margin: 0, lineHeight: 1.08, color: '#ffffff' }}>
             {albumTitle}
           </h1>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
-            <span
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.86rem', color: 'rgba(255, 255, 255, 0.78)', flexWrap: 'wrap' }}>
+            <button
+              type="button"
               onClick={() => navigate(`/artist/${encodeURIComponent(albumArtist)}`)}
-              style={{ fontWeight: 700, color: 'var(--text-primary)', cursor: 'pointer', textDecoration: 'underline' }}
+              className="hover-underline"
+              style={{ fontWeight: 700, color: '#ffffff' }}
             >
               {albumArtist}
-            </span>
+            </button>
             {albumTracks.length > 0 && (
               <>
                 <span>•</span>
@@ -206,60 +229,48 @@ export default function AlbumPage({ onOpenAddToPlaylist }) {
       </section>
 
       {/* Action Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
         <button
+          type="button"
           onClick={handlePlayAll}
           disabled={albumTracks.length === 0}
           style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '50%',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '11px 22px',
+            borderRadius: 'var(--radius-full)',
             backgroundColor: 'var(--accent-solid)',
             color: 'var(--accent-text)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            fontSize: '0.86rem',
+            fontWeight: 700,
             boxShadow: 'var(--shadow-sm)',
-            border: 'none',
+            opacity: albumTracks.length === 0 ? 0.5 : 1,
             cursor: albumTracks.length === 0 ? 'not-allowed' : 'pointer'
           }}
-          title="Play Album"
         >
-          <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />
+          <Play size={16} fill="currentColor" />
+          <span>Play Album</span>
         </button>
 
         <button
+          type="button"
           onClick={handleShuffleAll}
           disabled={albumTracks.length === 0}
-          style={{
-            padding: '10px 20px',
-            borderRadius: 'var(--radius-full)',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-medium)',
-            color: 'var(--text-primary)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontSize: '0.85rem',
-            fontWeight: 600,
-            cursor: albumTracks.length === 0 ? 'not-allowed' : 'pointer'
-          }}
+          className="echo-chip"
+          style={{ padding: '10px 18px', color: 'var(--text-primary)' }}
         >
-          <Shuffle size={16} />
+          <Shuffle size={15} />
           <span>Shuffle</span>
         </button>
       </div>
 
-      {/* Album Tracks Section */}
-      <section>
-        <div style={{ backgroundColor: 'var(--bg-card)', borderRadius: 'var(--radius-xl)', padding: '12px', border: '1px solid var(--border-subtle)' }}>
-          <TrackList
-            tracks={albumTracks}
-            onOpenAddToPlaylist={onOpenAddToPlaylist}
-            emptyMessage={loading ? 'Loading album tracks...' : `No tracks found for ${albumTitle}.`}
-          />
-        </div>
-      </section>
+      {/* Album Tracks */}
+      <TrackList
+        tracks={albumTracks}
+        onOpenAddToPlaylist={onOpenAddToPlaylist}
+        emptyMessage={loading ? 'Loading album tracks...' : `No tracks found for ${albumTitle}.`}
+      />
     </div>
   );
 }

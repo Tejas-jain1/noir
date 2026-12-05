@@ -16,6 +16,8 @@ import AddToPlaylistModal from './components/AddToPlaylistModal';
 import ToastContainer from './components/ToastContainer';
 import InterestPickerModal from './components/InterestPickerModal';
 import ImportSpotifyModal from './components/ImportSpotifyModal';
+import SongDnaModal from './components/SongDnaModal';
+import AudioEffectsModal from './components/AudioEffectsModal';
 import { spotifyImport } from './services/spotifyImport';
 
 import Home from './pages/Home';
@@ -218,6 +220,10 @@ function MainLayout() {
         isOpen={isInterestPickerOpen}
         onClose={() => setIsInterestPickerOpen(false)}
       />
+
+      <SongDnaModal />
+
+      <AudioEffectsModal />
     </div>
   );
 }

@@ -2,42 +2,80 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
 import { saavnApi } from '../services/saavnApi';
-import { 
-  getHomeRecommendations, 
-  rotateHomeSession, 
-  clearHomeFeedCache 
+import {
+  getHomeRecommendations,
+  rotateHomeSession,
+  clearHomeFeedCache
 } from '../services/homeRecommendations';
 import MusicCard from '../components/MusicCard';
-import { 
-  getTrackFallbackArtwork, 
-  getArtistFallbackAvatar, 
-  handleArtworkError 
+import {
+  getTrackFallbackArtwork,
+  getArtistFallbackAvatar,
+  handleArtworkError
 } from '../services/artworkUtils';
-import { 
-  Play, 
-  Pause, 
-  Flame, 
-  Sparkles, 
-  Radio, 
-  Users, 
-  ChevronRight, 
-  Heart, 
-  RotateCw, 
-  Clock, 
-  AlertCircle 
+import {
+  Play,
+  Pause,
+  Sparkles,
+  ChevronRight,
+  Heart,
+  RotateCw,
+  AlertCircle
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
+const HOME_MOOD_CHIPS = [
+  { id: 'for-you', label: 'For You', query: '' },
+  { id: 'workout', label: 'Workout', query: 'workout high energy pump hits' },
+  { id: 'relax', label: 'Relax', query: 'lofi chill relaxing acoustic' },
+  { id: 'energize', label: 'Energize', query: 'upbeat party dance chartbusters' },
+  { id: 'focus', label: 'Focus', query: 'deep focus instrumental lofi beats' },
+  { id: 'feel-good', label: 'Feel Good', query: 'happy feel good pop hits' }
+];
+
+function EchoSectionHeader({ art, eyebrow, title, actionLabel, onAction }) {
+  return (
+    <div className="echo-section-header">
+      <div className="echo-section-title-group">
+        {art && (
+          <img
+            src={art}
+            alt=""
+            className="echo-section-micro-art"
+            loading="lazy"
+          />
+        )}
+        <div style={{ minWidth: 0 }}>
+          {eyebrow && <span className="echo-section-eyebrow">{eyebrow}</span>}
+          <h2 className="echo-section-title">{title}</h2>
+        </div>
+      </div>
+
+      {actionLabel && onAction && (
+        <button
+          type="button"
+          onClick={onAction}
+          className="echo-chip"
+          style={{ padding: '6px 12px', fontSize: '0.76rem' }}
+        >
+          <span>{actionLabel}</span>
+          <ChevronRight size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function Home({ onOpenAddToPlaylist }) {
   const { playTrack, currentTrack, isPlaying, togglePlay } = usePlayer();
-  const { 
-    user, 
-    isLiked, 
-    toggleLike, 
-    userPreferences, 
-    likedSongs, 
-    recentlyPlayed, 
-    libraryOwnerId 
+  const {
+    user,
+    isLiked,
+    toggleLike,
+    userPreferences,
+    likedSongs,
+    recentlyPlayed,
+    libraryOwnerId
   } = useLibrary();
   const navigate = useNavigate();
 
@@ -47,10 +85,12 @@ export default function Home({ onOpenAddToPlaylist }) {
   const [error, setError] = useState(null);
   const [loadingArtist, setLoadingArtist] = useState(null);
 
-  // Active identity scoped to logged-in user or guest
+  const [activeMood, setActiveMood] = useState('for-you');
+  const [moodTracks, setMoodTracks] = useState([]);
+  const [moodLoading, setMoodLoading] = useState(false);
+
   const activeUserId = user?.id || libraryOwnerId || 'guest';
 
-  // Load home recommendations
   const loadHomeFeed = useCallback(async (forceRefresh = false) => {
     try {
       if (forceRefresh) setIsRefreshing(true);
@@ -75,19 +115,33 @@ export default function Home({ onOpenAddToPlaylist }) {
     }
   }, [activeUserId, userPreferences, likedSongs, recentlyPlayed]);
 
-  // Fetch whenever active user identity or preferences change
   useEffect(() => {
     loadHomeFeed(false);
   }, [loadHomeFeed]);
 
-  // Manual rotation & fresh discovery trigger
   const handleRefresh = useCallback(() => {
     rotateHomeSession();
     clearHomeFeedCache(activeUserId);
     loadHomeFeed(true);
   }, [activeUserId, loadHomeFeed]);
 
-  // Quick play for artist card
+  const handleMoodSelect = async (chip) => {
+    setActiveMood(chip.id);
+    if (!chip.query) {
+      setMoodTracks([]);
+      return;
+    }
+    setMoodLoading(true);
+    try {
+      const res = await saavnApi.search(chip.query, { page: 1 });
+      setMoodTracks((res?.results || []).slice(0, 12));
+    } catch {
+      setMoodTracks([]);
+    } finally {
+      setMoodLoading(false);
+    }
+  };
+
   const handlePlayArtist = useCallback(async (artist) => {
     if (!artist?.name) return;
     try {
@@ -112,84 +166,79 @@ export default function Home({ onOpenAddToPlaylist }) {
   const popularArtists = feedData?.popularArtists || [];
   const heroTrack = feedData?.heroTrack || recommendedTracks[0] || trendingTracks[0] || null;
 
-  const isHeroPlaying = heroTrack && currentTrack?.id === heroTrack.id && isPlaying;
-  const isHeroLiked = heroTrack ? isLiked(heroTrack.id) : false;
+  // Build up to 5 showcase hero slides for Echo-style peeking carousel
+  const heroSlides = useMemo(() => {
+    const pool = [heroTrack, ...recommendedTracks, ...trendingTracks].filter(Boolean);
+    const unique = [];
+    const seen = new Set();
+    for (const item of pool) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        unique.push(item);
+      }
+      if (unique.length >= 5) break;
+    }
+    return unique;
+  }, [heroTrack, recommendedTracks, trendingTracks]);
 
-  // Personalized subtitle description
   const recommendationSubtitle = useMemo(() => {
     if (userPreferences?.artists?.length > 0 && userPreferences?.genres?.length > 0) {
-      return `Curated for your love of ${userPreferences.artists[0]} and ${userPreferences.genres[0]}`;
+      return `${userPreferences.artists[0]} & ${userPreferences.genres[0]}`;
     }
     if (userPreferences?.artists?.length > 0) {
-      return `Spotlighting sounds inspired by ${userPreferences.artists[0]}`;
+      return `Inspired by ${userPreferences.artists[0]}`;
     }
     if (userPreferences?.genres?.length > 0) {
-      return `Selected based on your ${userPreferences.genres[0]} preference`;
+      return `Tuned to ${userPreferences.genres[0]}`;
     }
     if (likedSongs?.length > 0) {
-      return `Tuned to your recent liked tracks and favorite listening vibes`;
+      return 'Curated from your liked vibe';
     }
-    return 'Curated based on sonic texture, tempo, and modern production';
+    return 'Picked for your listening session';
   }, [userPreferences, likedSongs]);
 
-  // Reusable card skeleton loader
   const renderCardSkeletons = (count = 5) => (
     <div
       className="mobile-cards-grid"
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-        gap: '16px'
+        gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+        gap: '14px'
       }}
     >
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
           style={{
-            backgroundColor: 'var(--bg-secondary)',
-            borderRadius: 'var(--radius-lg)',
-            padding: '12px',
+            backgroundColor: 'var(--bg-card)',
+            borderRadius: 'var(--radius-xl)',
+            padding: '11px',
             border: '1px solid var(--border-subtle)',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px'
           }}
         >
-          <div 
-            style={{ 
-              width: '100%', 
-              aspectRatio: '1/1', 
-              borderRadius: 'var(--radius-md)', 
-              backgroundColor: 'var(--bg-surface)',
-              animation: 'pulse 1.5s infinite ease-in-out'
-            }} 
-          />
-          <div style={{ height: '14px', width: '70%', backgroundColor: 'var(--bg-surface)', borderRadius: '4px' }} />
-          <div style={{ height: '10px', width: '45%', backgroundColor: 'var(--bg-surface)', borderRadius: '4px' }} />
+          <div className="explore-skeleton-art" style={{ borderRadius: 'var(--radius-md)' }} />
+          <div className="explore-skeleton-line" />
+          <div className="explore-skeleton-line short" />
         </div>
       ))}
     </div>
   );
 
+  const activeMoodChip = HOME_MOOD_CHIPS.find((c) => c.id === activeMood);
+
   return (
-    <div className="page-container">
-      {/* Home Header with Quick Session Refresh */}
-      <div 
-        style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'space-between',
-          marginBottom: '8px',
-          flexWrap: 'wrap',
-          gap: '12px'
-        }}
-      >
-        <div>
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            {user ? `Welcome back, ${user.email?.split('@')[0]}` : 'Discover Music'}
+    <div className="page-container" style={{ gap: '28px' }}>
+      {/* 1. Echo Bold Display Header */}
+      <div className="echo-page-header">
+        <div className="echo-page-title-wrap">
+          <span className="echo-page-eyebrow">
+            {user ? `Welcome back, ${user.user_metadata?.display_name || user.email?.split('@')[0]}` : 'NOIR Soundscape'}
           </span>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '2px 0 0', letterSpacing: '-0.02em' }}>
-            {user ? 'Personalized For You' : 'Fresh Music & Radio'}
+          <h1 className="echo-page-title">
+            {user ? 'Listen Now' : 'Discover Music'}
           </h1>
         </div>
 
@@ -197,233 +246,272 @@ export default function Home({ onOpenAddToPlaylist }) {
           type="button"
           onClick={handleRefresh}
           disabled={isRefreshing || loading}
+          className="echo-chip"
+          style={{ padding: '9px 16px', color: 'var(--text-primary)' }}
           title="Refresh recommendations & rotate feed"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '8px 16px',
-            borderRadius: 'var(--radius-full)',
-            backgroundColor: 'var(--bg-secondary)',
-            border: '1px solid var(--border-medium)',
-            color: 'var(--text-primary)',
-            fontSize: '0.8rem',
-            fontWeight: 600,
-            cursor: isRefreshing || loading ? 'not-allowed' : 'pointer',
-            transition: 'background var(--transition-fast), transform var(--transition-fast)'
-          }}
         >
-          <RotateCw 
-            size={14} 
-            style={{ 
-              animation: isRefreshing ? 'spin 1s linear infinite' : 'none',
-              transform: isRefreshing ? 'rotate(360deg)' : 'none'
-            }} 
+          <RotateCw
+            size={14}
+            style={{
+              animation: isRefreshing ? 'spin 1s linear infinite' : 'none'
+            }}
           />
           <span>{isRefreshing ? 'Refreshing...' : 'Discover Fresh'}</span>
         </button>
+      </div>
+
+      {/* 2. Echo Mood Filter Chips Strip */}
+      <div className="echo-chip-row" aria-label="Mood filters">
+        {HOME_MOOD_CHIPS.map((chip) => {
+          const selected = activeMood === chip.id;
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => handleMoodSelect(chip)}
+              className={`echo-chip ${selected ? 'active' : ''}`}
+            >
+              {chip.id === 'for-you' && <Sparkles size={13} />}
+              <span>{chip.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Error State Banner */}
       {error && (
         <div
           role="alert"
+          className="echo-settings-group"
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            padding: '16px 20px',
-            backgroundColor: 'rgba(255, 68, 68, 0.08)',
-            border: '1px solid rgba(255, 68, 68, 0.25)',
-            borderRadius: 'var(--radius-lg)',
-            marginBottom: '20px',
-            color: 'var(--text-primary)'
+            padding: '14px 18px',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.08)',
+            gap: '12px'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <AlertCircle size={20} style={{ color: '#ff4444' }} />
-            <span style={{ fontSize: '0.875rem' }}>{error}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <AlertCircle size={18} style={{ color: '#ef4444', flexShrink: 0 }} />
+            <span style={{ fontSize: '0.86rem', fontWeight: 500 }}>{error}</span>
           </div>
           <button
             type="button"
             onClick={() => loadHomeFeed(true)}
-            style={{
-              padding: '6px 14px',
-              borderRadius: 'var(--radius-full)',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-medium)',
-              color: 'var(--text-primary)',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
+            className="echo-chip"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* 1. Hero Spotlight Banner */}
-      {loading && !heroTrack ? (
-        <section
+      {/* Optional Active Mood Shelf */}
+      {activeMood !== 'for-you' && (
+        <section>
+          <EchoSectionHeader
+            eyebrow="Mood Mix"
+            title={`${activeMoodChip?.label || 'Selected'} Picks`}
+            actionLabel="Show All"
+            onAction={() => handleMoodSelect(HOME_MOOD_CHIPS[0])}
+          />
+          {moodLoading ? (
+            renderCardSkeletons(5)
+          ) : moodTracks.length > 0 ? (
+            <div
+              className="mobile-cards-grid"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+                gap: '14px'
+              }}
+            >
+              {moodTracks.slice(0, 10).map((track) => (
+                <MusicCard
+                  key={`mood-${track.id}`}
+                  track={track}
+                  playQueue={moodTracks}
+                  onOpenAddToPlaylist={onOpenAddToPlaylist}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="explore-empty">No tracks found for this mood right now.</div>
+          )}
+        </section>
+      )}
+
+      {/* 3. Echo Hero Spotlight Carousel (matching Home.png peeking hero cards) */}
+      {loading && heroSlides.length === 0 ? (
+        <div
           style={{
-            borderRadius: 'var(--radius-xl)',
             minHeight: '260px',
-            backgroundColor: 'var(--bg-secondary)',
-            border: '1px solid var(--border-medium)',
+            borderRadius: 'var(--radius-2xl)',
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '40px'
+            gap: '10px',
+            color: 'var(--text-muted)'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-muted)' }}>
-            <Sparkles size={20} />
-            <span style={{ fontSize: '0.95rem', fontWeight: 600 }}>Loading live music recommendations...</span>
-          </div>
-        </section>
-      ) : heroTrack ? (
-        <section
-          className="hero-spotlight"
-          style={{
-            borderRadius: 'var(--radius-xl)',
-            overflow: 'hidden',
-            backgroundColor: 'var(--bg-secondary)',
-            border: '1px solid var(--border-medium)',
-            position: 'relative',
-            boxShadow: 'var(--shadow-md)',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            alignItems: 'center'
-          }}
-        >
-          <div 
-            className="hero-spotlight-content"
-            style={{ padding: '40px 36px', display: 'flex', flexDirection: 'column', gap: '16px', zIndex: 2 }}
-          >
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 12px', borderRadius: 'var(--radius-full)', backgroundColor: 'var(--accent-subtle)', width: 'fit-content' }}>
-              <Sparkles size={14} style={{ color: 'var(--accent-solid)' }} />
-              <span style={{ fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                Featured Spotlight
-              </span>
-            </div>
+          <Sparkles size={20} />
+          <span style={{ fontSize: '0.92rem', fontWeight: 600 }}>Loading featured soundscape...</span>
+        </div>
+      ) : heroSlides.length > 0 ? (
+        <section className="echo-hero-carousel" aria-label="Featured spotlight">
+          {heroSlides.map((slide, idx) => {
+            const slideArt = slide.thumbnail || getTrackFallbackArtwork(slide.title, slide.artist);
+            const isSlideCurrent = currentTrack?.id === slide.id;
+            const isSlidePlaying = isSlideCurrent && isPlaying;
+            const isSlideLiked = isLiked(slide.id);
 
-            <h1 style={{ fontSize: 'clamp(1.5rem, 3.5vw, 2.75rem)', fontWeight: 800, lineHeight: 1.15 }}>
-              {heroTrack.title}
-            </h1>
-
-            <p style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', margin: 0, fontWeight: 500 }}>
-              {heroTrack.artist} • {heroTrack.album || 'Featured Single'}
-            </p>
-
-            <div className="hero-spotlight-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px' }}>
-              <button
-                type="button"
+            return (
+              <div
+                key={`hero-${slide.id}`}
+                className="echo-hero-slide"
                 onClick={() => {
-                  if (currentTrack?.id === heroTrack.id) togglePlay();
-                  else {
-                    const heroQueue = [heroTrack, ...recommendedTracks, ...trendingTracks].filter(
-                      (t, idx, arr) => arr.findIndex(x => x.id === t.id) === idx
-                    );
-                    playTrack(heroTrack, heroQueue);
-                  }
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 22px',
-                  borderRadius: 'var(--radius-full)',
-                  backgroundColor: 'var(--accent-solid)',
-                  color: 'var(--accent-text)',
-                  fontWeight: 700,
-                  fontSize: '0.9rem',
-                  boxShadow: 'var(--shadow-sm)',
-                  cursor: 'pointer',
-                  border: 'none',
-                  transition: 'transform var(--transition-fast)'
+                  if (isSlideCurrent) togglePlay();
+                  else playTrack(slide, heroSlides);
                 }}
               >
-                {isHeroPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-                <span>{isHeroPlaying ? 'Pause' : 'Play Now'}</span>
-              </button>
+                <img
+                  src={slideArt}
+                  alt={slide.title}
+                  className="echo-hero-slide-bg"
+                  onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(slide.title, slide.artist))}
+                />
+                <div className="echo-hero-slide-scrim" />
 
-              <button
-                type="button"
-                onClick={() => toggleLike(heroTrack)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '10px 18px',
-                  borderRadius: 'var(--radius-full)',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-medium)',
-                  color: isHeroLiked ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer'
-                }}
-              >
-                <Heart size={16} fill={isHeroLiked ? 'currentColor' : 'none'} />
-                <span>{isHeroLiked ? 'Saved' : 'Like'}</span>
-              </button>
-            </div>
-          </div>
+                {/* Top Badge */}
+                <div
+                  style={{
+                    position: 'relative',
+                    zIndex: 2,
+                    marginBottom: 'auto',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '5px 11px',
+                    borderRadius: '9999px',
+                    backgroundColor: 'rgba(10, 10, 14, 0.52)',
+                    backdropFilter: 'blur(12px)',
+                    border: '1px solid rgba(255, 255, 255, 0.16)',
+                    width: 'fit-content',
+                    color: '#ffffff',
+                    fontSize: '0.68rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.07em',
+                    textTransform: 'uppercase'
+                  }}
+                >
+                  <Sparkles size={12} style={{ color: '#ed5564' }} />
+                  <span>{idx === 0 ? 'Featured Spotlight' : 'Quick Pick'}</span>
+                </div>
 
-          {/* Hero Artwork */}
-          <div className="hero-spotlight-img" style={{ height: '100%', minHeight: '260px', maxHeight: '340px', position: 'relative', overflow: 'hidden' }}>
-            <img
-              src={heroTrack.thumbnail || getTrackFallbackArtwork(heroTrack.title, heroTrack.artist)}
-              alt={heroTrack.title}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover'
-              }}
-              onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(heroTrack.title, heroTrack.artist))}
-            />
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                background: 'linear-gradient(to right, var(--bg-secondary) 0%, transparent 60%)'
-              }}
-            />
-          </div>
+                {/* Bottom Overlay Title, Artist & Controls */}
+                <div className="echo-hero-slide-body">
+                  <h2
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontSize: idx === 0 ? 'clamp(1.35rem, 2.8vw, 2rem)' : 'clamp(1.15rem, 2vw, 1.45rem)',
+                      fontWeight: 800,
+                      margin: 0,
+                      lineHeight: 1.12,
+                      color: '#ffffff',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    {slide.title}
+                  </h2>
+
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: '0.88rem',
+                      color: 'rgba(255, 255, 255, 0.82)',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
+                    }}
+                  >
+                    {slide.artist}{slide.album ? ` • ${slide.album}` : ''}
+                  </p>
+
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isSlideCurrent) togglePlay();
+                        else {
+                          const heroQueue = [slide, ...recommendedTracks, ...trendingTracks].filter(
+                            (t, i, arr) => arr.findIndex((x) => x.id === t.id) === i
+                          );
+                          playTrack(slide, heroQueue);
+                        }
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        padding: '9px 18px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: '#ffffff',
+                        color: '#09090d',
+                        fontWeight: 800,
+                        fontSize: '0.82rem',
+                        boxShadow: 'var(--shadow-sm)'
+                      }}
+                    >
+                      {isSlidePlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+                      <span>{isSlidePlaying ? 'Pause' : 'Play'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleLike(slide)}
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '50%',
+                        backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                        backdropFilter: 'blur(10px)',
+                        border: '1px solid rgba(255, 255, 255, 0.2)',
+                        color: isSlideLiked ? '#ed5564' : '#ffffff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
+                      title={isSlideLiked ? 'Saved' : 'Like'}
+                    >
+                      <Heart size={16} fill={isSlideLiked ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </section>
       ) : null}
 
-      {/* 2. Trending Now */}
+      {/* 4. Trending Now (with Echo Micro-Art Header) */}
       <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <Flame size={20} />
-              <span>Trending Now</span>
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              The most streamed music tracks worldwide right now
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/explore')}
-            style={{ 
-              fontSize: '0.825rem', 
-              color: 'var(--text-muted)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '4px',
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer'
-            }}
-          >
-            <span>Explore All</span>
-            <ChevronRight size={15} />
-          </button>
-        </div>
+        <EchoSectionHeader
+          art={trendingTracks[0]?.thumbnail}
+          eyebrow="Global & Live Charts"
+          title="Trending Now"
+          actionLabel="Explore All"
+          onAction={() => navigate('/explore')}
+        />
 
         {loading && trendingTracks.length === 0 ? (
           renderCardSkeletons(5)
@@ -432,8 +520,8 @@ export default function Home({ onOpenAddToPlaylist }) {
             className="mobile-cards-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-              gap: '16px'
+              gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+              gap: '14px'
             }}
           >
             {trendingTracks.slice(0, 10).map((track) => (
@@ -448,19 +536,13 @@ export default function Home({ onOpenAddToPlaylist }) {
         )}
       </section>
 
-      {/* 3. New Releases */}
+      {/* 5. New Releases */}
       <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <Sparkles size={20} />
-              <span>New Releases</span>
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              Fresh music drops, albums, and singles from top record labels
-            </p>
-          </div>
-        </div>
+        <EchoSectionHeader
+          art={newReleases[0]?.thumbnail}
+          eyebrow="Fresh Drops & Singles"
+          title="New Releases"
+        />
 
         {loading && newReleases.length === 0 ? (
           renderCardSkeletons(5)
@@ -469,8 +551,8 @@ export default function Home({ onOpenAddToPlaylist }) {
             className="mobile-cards-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-              gap: '16px'
+              gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+              gap: '14px'
             }}
           >
             {newReleases.slice(0, 10).map((track) => (
@@ -485,19 +567,13 @@ export default function Home({ onOpenAddToPlaylist }) {
         )}
       </section>
 
-      {/* 4. Recommended For You */}
+      {/* 6. Recommended For You */}
       <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <Radio size={20} />
-              <span>Recommended For You</span>
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              {recommendationSubtitle}
-            </p>
-          </div>
-        </div>
+        <EchoSectionHeader
+          art={recommendedTracks[0]?.thumbnail}
+          eyebrow={recommendationSubtitle}
+          title="Recommended For You"
+        />
 
         {loading && recommendedTracks.length === 0 ? (
           renderCardSkeletons(5)
@@ -506,8 +582,8 @@ export default function Home({ onOpenAddToPlaylist }) {
             className="mobile-cards-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-              gap: '16px'
+              gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+              gap: '14px'
             }}
           >
             {recommendedTracks.slice(0, 10).map((track) => (
@@ -522,27 +598,20 @@ export default function Home({ onOpenAddToPlaylist }) {
         )}
       </section>
 
-      {/* 5. Popular Artists */}
+      {/* 7. Popular Artists */}
       <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <Users size={20} />
-              <span>Popular Artists</span>
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              Leading icons across alternative, pop, indie, and electronic
-            </p>
-          </div>
-        </div>
+        <EchoSectionHeader
+          eyebrow="Curated Creators"
+          title="Popular Artists"
+        />
 
         {loading && popularArtists.length === 0 ? (
           <div
             className="artists-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
-              gap: '14px'
+              gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))',
+              gap: '12px'
             }}
           >
             {Array.from({ length: 8 }).map((_, i) => (
@@ -550,7 +619,7 @@ export default function Home({ onOpenAddToPlaylist }) {
                 key={i}
                 style={{
                   backgroundColor: 'var(--bg-card)',
-                  borderRadius: 'var(--radius-lg)',
+                  borderRadius: 'var(--radius-xl)',
                   padding: '14px',
                   border: '1px solid var(--border-subtle)',
                   display: 'flex',
@@ -559,9 +628,9 @@ export default function Home({ onOpenAddToPlaylist }) {
                   gap: '8px'
                 }}
               >
-                <div style={{ width: '84px', height: '84px', borderRadius: '50%', backgroundColor: 'var(--bg-surface)' }} />
-                <div style={{ height: '12px', width: '60%', backgroundColor: 'var(--bg-surface)', borderRadius: '4px' }} />
-                <div style={{ height: '10px', width: '40%', backgroundColor: 'var(--bg-surface)', borderRadius: '4px' }} />
+                <div style={{ width: '82px', height: '82px', borderRadius: '50%', backgroundColor: 'var(--bg-surface)' }} />
+                <div style={{ height: '12px', width: '64%', backgroundColor: 'var(--bg-surface)', borderRadius: '4px' }} />
+                <div style={{ height: '10px', width: '42%', backgroundColor: 'var(--bg-surface)', borderRadius: '4px' }} />
               </div>
             ))}
           </div>
@@ -570,8 +639,8 @@ export default function Home({ onOpenAddToPlaylist }) {
             className="artists-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
-              gap: '14px'
+              gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))',
+              gap: '12px'
             }}
           >
             {popularArtists.map((artist) => {
@@ -583,8 +652,8 @@ export default function Home({ onOpenAddToPlaylist }) {
                   onClick={() => navigate(`/artist/${encodeURIComponent(artist.name)}`)}
                   style={{
                     backgroundColor: 'var(--bg-card)',
-                    borderRadius: 'var(--radius-lg)',
-                    padding: '14px',
+                    borderRadius: 'var(--radius-xl)',
+                    padding: '14px 12px',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
@@ -592,40 +661,24 @@ export default function Home({ onOpenAddToPlaylist }) {
                     textAlign: 'center',
                     cursor: 'pointer',
                     position: 'relative',
-                    transition: 'transform var(--transition-fast), box-shadow var(--transition-fast)'
+                    transition: 'transform var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast)'
                   }}
                 >
-                  <div style={{ position: 'relative', width: '84px', height: '84px', marginBottom: '10px' }}>
+                  <div style={{ position: 'relative', width: '86px', height: '86px', marginBottom: '10px' }}>
                     <img
                       src={artist.image || getArtistFallbackAvatar(artist.name)}
                       alt={artist.name}
                       onError={(e) => handleArtworkError(e, getArtistFallbackAvatar(artist.name))}
                       style={{
-                        width: '84px',
-                        height: '84px',
+                        width: '86px',
+                        height: '86px',
                         borderRadius: '50%',
                         objectFit: 'cover',
-                        boxShadow: 'var(--shadow-sm)'
+                        boxShadow: 'var(--shadow-sm)',
+                        border: '1px solid var(--border-subtle)'
                       }}
                     />
-                    <div
-                      style={{
-                        display: 'none',
-                        width: '84px',
-                        height: '84px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--accent-subtle)',
-                        color: 'var(--accent-solid)',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontWeight: 700,
-                        fontSize: '1.5rem'
-                      }}
-                    >
-                      {artist.name.charAt(0)}
-                    </div>
 
-                    {/* Quick Play Button for Artist */}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -636,34 +689,42 @@ export default function Home({ onOpenAddToPlaylist }) {
                       title={`Play ${artist.name}`}
                       style={{
                         position: 'absolute',
-                        bottom: '0',
-                        right: '0',
+                        bottom: 0,
+                        right: 0,
                         width: '30px',
                         height: '30px',
                         borderRadius: '50%',
                         backgroundColor: 'var(--accent-solid)',
                         color: 'var(--accent-text)',
-                        border: 'none',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
-                        cursor: 'pointer',
-                        transition: 'transform var(--transition-fast)'
+                        boxShadow: 'var(--shadow-sm)',
+                        cursor: 'pointer'
                       }}
                     >
                       {isThisArtistLoading ? (
-                        <RotateCw size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                        <RotateCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
                       ) : (
-                        <Play size={13} fill="currentColor" />
+                        <Play size={13} fill="currentColor" style={{ marginLeft: '1px' }} />
                       )}
                     </button>
                   </div>
 
-                  <h4 style={{ fontSize: '0.875rem', fontWeight: 700, margin: '0 0 2px' }}>
+                  <h4
+                    style={{
+                      fontSize: '0.86rem',
+                      fontWeight: 700,
+                      margin: '0 0 2px',
+                      width: '100%',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
+                    }}
+                  >
                     {artist.name}
                   </h4>
-                  <span style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                     {artist.monthlyListeners || 'Artist'}
                   </span>
                 </div>
@@ -673,46 +734,23 @@ export default function Home({ onOpenAddToPlaylist }) {
         )}
       </section>
 
-      {/* 6. Recently Played */}
+      {/* 8. Recently Played */}
       <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-              <Clock size={20} />
-              <span>Recently Played</span>
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-              Jump back into your recent listening flow
-            </p>
-          </div>
-          {recentlyPlayed && recentlyPlayed.length > 0 && (
-            <button
-              type="button"
-              onClick={() => navigate('/recently-played')}
-              style={{ 
-                fontSize: '0.825rem', 
-                color: 'var(--text-muted)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                gap: '4px',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              <span>View All</span>
-              <ChevronRight size={15} />
-            </button>
-          )}
-        </div>
+        <EchoSectionHeader
+          art={recentlyPlayed?.[0]?.thumbnail}
+          eyebrow="Jump Back In"
+          title="Recently Played"
+          actionLabel={recentlyPlayed?.length > 0 ? 'View All' : null}
+          onAction={() => navigate('/recent')}
+        />
 
         {recentlyPlayed && recentlyPlayed.length > 0 ? (
           <div
             className="mobile-cards-grid"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-              gap: '16px'
+              gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+              gap: '14px'
             }}
           >
             {recentlyPlayed.slice(0, 10).map((track) => (
@@ -726,17 +764,15 @@ export default function Home({ onOpenAddToPlaylist }) {
           </div>
         ) : (
           <div
+            className="echo-settings-group"
             style={{
-              backgroundColor: 'var(--bg-secondary)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '24px',
-              border: '1px solid var(--border-subtle)',
+              padding: '28px 20px',
               textAlign: 'center',
               color: 'var(--text-muted)',
-              fontSize: '0.875rem'
+              fontSize: '0.86rem'
             }}
           >
-            <span>No recently played tracks yet. Play any track above to begin your listening history.</span>
+            No recently played tracks yet. Play any song above to start your history.
           </div>
         )}
       </section>

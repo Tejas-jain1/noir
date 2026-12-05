@@ -1,33 +1,52 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useLibrary } from '../context/LibraryContext';
-import { 
-  Sun, 
-  Moon, 
-  Settings, 
-  ChevronLeft, 
-  ChevronRight, 
-  Menu, 
-  Disc, 
-  LogOut, 
+import { usePlayer } from '../context/PlayerContext';
+import {
+  Sun,
+  Moon,
+  Settings,
+  ChevronLeft,
+  ChevronRight,
+  Menu,
+  Disc,
+  LogOut,
   LogIn,
-  Sparkles 
+  Sparkles,
+  Search,
+  History,
+  SlidersHorizontal
 } from 'lucide-react';
 
 export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth }) {
   const { toggleTheme, isDark } = useTheme();
   const { user, signOut, openInterestPicker } = useLibrary();
+  const { openAudioEffects } = usePlayer();
   const navigate = useNavigate();
 
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const userMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!showUserMenu) return;
+    const handleOutside = (e) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setShowUserMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showUserMenu]);
 
   return (
     <header
       className="navbar-header"
       style={{
         height: 'var(--navbar-height)',
-        backgroundColor: 'var(--bg-secondary)',
+        background: 'var(--glass-surface)',
+        backdropFilter: 'var(--echo-vibrancy)',
+        WebkitBackdropFilter: 'var(--echo-vibrancy)',
         borderBottom: '1px solid var(--border-subtle)',
         display: 'flex',
         alignItems: 'center',
@@ -37,70 +56,37 @@ export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth 
         zIndex: 15
       }}
     >
-      {/* Left: Mobile hamburger & History Navigation + Mobile Brand Name */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+      {/* Left: Mobile Drawer Button, History Pills & Mobile Wordmark */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
         <button
           onClick={onToggleMobileMenu}
-          className="mobile-only"
-          style={{
-            padding: '7px',
-            color: 'var(--text-primary)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: 'var(--radius-sm)',
-            backgroundColor: 'var(--accent-subtle)',
-            border: 'none',
-            cursor: 'pointer'
-          }}
+          className="mobile-only echo-circle-btn"
+          style={{ width: '36px', height: '36px' }}
           title="Open menu"
         >
-          <Menu size={19} />
+          <Menu size={18} />
         </button>
 
         <div className="desktop-only" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <button
             onClick={() => window.history.back()}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              transition: 'background var(--transition-fast)'
-            }}
+            className="echo-circle-btn"
+            style={{ width: '34px', height: '34px' }}
             title="Go back"
           >
-            <ChevronLeft size={18} />
+            <ChevronLeft size={17} />
           </button>
 
           <button
             onClick={() => window.history.forward()}
-            style={{
-              width: '32px',
-              height: '32px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-              transition: 'background var(--transition-fast)'
-            }}
+            className="echo-circle-btn"
+            style={{ width: '34px', height: '34px' }}
             title="Go forward"
           >
-            <ChevronRight size={18} />
+            <ChevronRight size={17} />
           </button>
         </div>
 
-        {/* Mobile Brand Name: Placed on left next to hamburger to prevent collision */}
         <div
           onClick={() => navigate('/')}
           className="navbar-brand-link mobile-only"
@@ -109,86 +95,102 @@ export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth 
         >
           <div
             style={{
-              width: '24px',
-              height: '24px',
+              width: '26px',
+              height: '26px',
               borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--accent-solid)',
               color: 'var(--accent-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: 'var(--shadow-xs)'
+              boxShadow: 'var(--shadow-sm)'
             }}
           >
             <Disc size={14} />
           </div>
-          <span className="navbar-brand-title">
+          <span className="navbar-brand-title" style={{ letterSpacing: '-0.02em' }}>
             NOIR
           </span>
         </div>
       </div>
 
-      {/* Desktop Brand Name: Mathematically centered in navbar */}
-      <div
-        onClick={() => navigate('/')}
-        className="navbar-brand-link desktop-only"
+      {/* Center: Echo Frosted Quick Search Pill on Desktop */}
+      <button
+        type="button"
+        onClick={() => navigate('/search')}
+        className="desktop-only"
         style={{
-          position: 'absolute',
-          left: '50%',
-          transform: 'translateX(-50%)'
+          alignItems: 'center',
+          gap: '10px',
+          width: 'min(380px, 38vw)',
+          height: '38px',
+          padding: '0 16px',
+          borderRadius: 'var(--radius-full)',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+          color: 'var(--text-muted)',
+          fontSize: '0.84rem',
+          fontWeight: 500,
+          justifyContent: 'flex-start',
+          transition: 'border-color var(--transition-fast), background var(--transition-fast)'
         }}
-        title="NOIR - Home"
+        title="Search artists, songs, albums or paste a Spotify link"
       >
-        <div
-          style={{
-            width: '28px',
-            height: '28px',
-            borderRadius: 'var(--radius-sm)',
-            backgroundColor: 'var(--accent-solid)',
-            color: 'var(--accent-text)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: 'var(--shadow-xs)'
-          }}
-        >
-          <Disc size={16} />
-        </div>
-        <span className="navbar-brand-title">
-          NOIR
+        <Search size={15} style={{ flexShrink: 0 }} />
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          Artists, Songs, Lyrics &amp; More
         </span>
-      </div>
+      </button>
 
-      {/* Right: Theme Toggle, Settings & Profile */}
+      {/* Right: Echo Music Utility Icons (History, EQ, Theme, Settings Ring, Profile) */}
       <div className="navbar-right-actions">
-        {/* Working Theme Toggle */}
+        <button
+          onClick={() => navigate('/recent')}
+          className="echo-circle-btn"
+          style={{ width: '36px', height: '36px' }}
+          title="Recently Played & Listening Insights"
+        >
+          <History size={16} />
+        </button>
+
+        <button
+          onClick={() => openAudioEffects && openAudioEffects('eq')}
+          className="echo-circle-btn"
+          style={{ width: '36px', height: '36px' }}
+          title="Equalizer, Speed & Sleep Timer"
+        >
+          <SlidersHorizontal size={16} />
+        </button>
+
         <button
           onClick={toggleTheme}
-          className="navbar-icon-btn"
+          className="echo-circle-btn"
+          style={{ width: '36px', height: '36px' }}
           title={isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
         >
           {isDark ? <Sun size={16} /> : <Moon size={16} />}
         </button>
 
-        {/* Settings Button */}
         <button
           onClick={onOpenSettings}
-          className="navbar-icon-btn"
+          className="echo-circle-btn accent-ring"
+          style={{ width: '36px', height: '36px' }}
           title="Application Settings"
         >
           <Settings size={16} />
         </button>
 
         {/* User Profile Pill / Auth Button */}
-        <div style={{ position: 'relative' }}>
+        <div ref={userMenuRef} style={{ position: 'relative' }}>
           {user ? (
-            <div
+            <button
+              type="button"
               onClick={() => setShowUserMenu(!showUserMenu)}
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                padding: '3px 8px 3px 3px',
+                padding: '3px 10px 3px 3px',
                 borderRadius: 'var(--radius-full)',
                 backgroundColor: 'var(--bg-surface)',
                 border: '1px solid var(--border-subtle)',
@@ -199,8 +201,8 @@ export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth 
             >
               <div
                 style={{
-                  width: '26px',
-                  height: '26px',
+                  width: '28px',
+                  height: '28px',
                   borderRadius: '50%',
                   backgroundColor: 'var(--accent-solid)',
                   color: 'var(--accent-text)',
@@ -213,10 +215,21 @@ export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth 
               >
                 {(user.email?.[0] || 'U').toUpperCase()}
               </div>
-              <span className="desktop-only" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span
+                className="desktop-only"
+                style={{
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  color: 'var(--text-primary)',
+                  maxWidth: '100px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap'
+                }}
+              >
                 {user.user_metadata?.display_name || user.email?.split('@')[0] || 'User'}
               </span>
-            </div>
+            </button>
           ) : (
             <button
               onClick={onOpenAuth}
@@ -224,12 +237,12 @@ export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth 
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                padding: '6px 12px',
+                padding: '7px 14px',
                 borderRadius: 'var(--radius-full)',
                 backgroundColor: 'var(--accent-solid)',
                 color: 'var(--accent-text)',
                 fontSize: '0.8rem',
-                fontWeight: 600,
+                fontWeight: 700,
                 border: 'none',
                 cursor: 'pointer',
                 transition: 'opacity var(--transition-fast)'
@@ -241,55 +254,37 @@ export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth 
             </button>
           )}
 
-          {/* User Menu Dropdown */}
           {user && showUserMenu && (
             <div
+              className="echo-glass-strong animate-fade-in"
               style={{
                 position: 'absolute',
-                top: 'calc(100% + 8px)',
+                top: 'calc(100% + 10px)',
                 right: 0,
-                backgroundColor: 'var(--bg-secondary)',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-medium)',
-                boxShadow: 'var(--shadow-lg)',
+                borderRadius: 'var(--radius-xl)',
                 padding: '8px',
-                minWidth: '190px',
-                zIndex: 100,
+                minWidth: '210px',
+                zIndex: 120,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '4px'
               }}
             >
-              <div style={{ padding: '6px 10px', borderBottom: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Signed in as</div>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Signed in as</div>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {user.email}
                 </div>
               </div>
 
-              {/* Music Interests / Personalization Button */}
               <button
                 onClick={() => {
                   setShowUserMenu(false);
                   openInterestPicker();
                 }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'transparent',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  width: '100%',
-                  textAlign: 'left',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
+                className="popover-item"
               >
-                <Sparkles size={14} style={{ color: 'var(--accent-solid)' }} />
+                <Sparkles size={15} style={{ color: 'var(--echo-accent)' }} />
                 <span>Music Interests</span>
               </button>
 
@@ -298,23 +293,10 @@ export default function Navbar({ onOpenSettings, onToggleMobileMenu, onOpenAuth 
                   setShowUserMenu(false);
                   signOut();
                 }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '8px 10px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'transparent',
-                  color: 'var(--text-secondary)',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  width: '100%',
-                  textAlign: 'left',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
+                className="popover-item"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                <LogOut size={14} />
+                <LogOut size={15} />
                 <span>Sign Out</span>
               </button>
             </div>

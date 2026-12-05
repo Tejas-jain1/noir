@@ -1,13 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useLibrary } from '../context/LibraryContext';
-import { 
-  Sparkles, 
-  Check, 
-  X, 
-  Music, 
-  User, 
-  Compass, 
-  Heart,
+import {
+  Sparkles,
+  Check,
+  X,
+  User,
+  Compass,
   ChevronRight
 } from 'lucide-react';
 
@@ -26,7 +24,6 @@ const GENRES = [
   { id: 'devotional', name: 'Devotional & Sufi', icon: '🪔' }
 ];
 
-// Verified high-definition JioSaavn CDN artist portraits (all HTTP 200 OK verified)
 const ARTISTS = [
   { name: 'Arijit Singh', image: 'https://c.saavncdn.com/artists/Arijit_Singh_004_20241118063717_150x150.jpg' },
   { name: 'The Weeknd', image: 'https://c.saavncdn.com/artists/The_Weeknd_002_20241003071400_150x150.jpg' },
@@ -47,13 +44,12 @@ const ARTISTS = [
 ];
 
 export default function InterestPickerModal({ isOpen, onClose }) {
-  const { user, userPreferences, saveUserPreferences, showToast } = useLibrary();
+  const { userPreferences, saveUserPreferences, showToast } = useLibrary();
 
   const [selectedGenres, setSelectedGenres] = useState([]);
   const [selectedArtists, setSelectedArtists] = useState([]);
-  const [activeTab, setActiveTab] = useState('genres'); // 'genres' | 'artists'
+  const [activeTab, setActiveTab] = useState('genres');
 
-  // Hydrate initial selection from existing preferences
   useEffect(() => {
     if (userPreferences) {
       if (Array.isArray(userPreferences.genres)) setSelectedGenres(userPreferences.genres);
@@ -64,13 +60,13 @@ export default function InterestPickerModal({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   const toggleGenre = (genreName) => {
-    setSelectedGenres(prev => 
+    setSelectedGenres(prev =>
       prev.includes(genreName) ? prev.filter(g => g !== genreName) : [...prev, genreName]
     );
   };
 
   const toggleArtist = (artistName) => {
-    setSelectedArtists(prev => 
+    setSelectedArtists(prev =>
       prev.includes(artistName) ? prev.filter(a => a !== artistName) : [...prev, artistName]
     );
   };
@@ -101,49 +97,22 @@ export default function InterestPickerModal({ isOpen, onClose }) {
   };
 
   return (
-    <div
-      className="modal-overlay"
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-        animation: 'fadeIn 0.2s ease-out'
-      }}
-    >
+    <div className="settings-modal-overlay" onClick={onClose}>
       <div
-        className="modal-card"
+        className="settings-modal-card animate-slide-up"
         onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '560px',
-          maxHeight: '90vh',
-          backgroundColor: 'var(--bg-secondary)',
-          borderRadius: 'var(--radius-xl)',
-          border: '1px solid var(--border-medium)',
-          boxShadow: 'var(--shadow-xl)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          animation: 'scaleUp 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
-        }}
+        style={{ maxWidth: '560px' }}
       >
-        {/* Modal Header */}
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        {/* Header */}
+        <div className="settings-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div
               style={{
                 width: '36px',
                 height: '36px',
-                borderRadius: 'var(--radius-md)',
-                backgroundColor: 'var(--accent-subtle)',
-                color: 'var(--accent-solid)',
+                borderRadius: '12px',
+                backgroundColor: 'var(--echo-accent-soft)',
+                color: 'var(--echo-accent)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
@@ -152,113 +121,69 @@ export default function InterestPickerModal({ isOpen, onClose }) {
               <Sparkles size={18} />
             </div>
             <div>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.15rem', fontWeight: 800, margin: 0 }}>
                 Personalize Your Sound
               </h2>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0 }}>
-                Choose music genres & artists you love for custom recommendations
+              <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', margin: '2px 0 0' }}>
+                Choose genres &amp; artists for tailored mixes
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            style={{
-              padding: '6px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-secondary)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
+            className="echo-circle-btn"
+            style={{ width: '34px', height: '34px' }}
           >
             <X size={16} />
           </button>
         </div>
 
-        {/* Tab Switcher */}
-        <div style={{ display: 'flex', padding: '12px 24px 0', gap: '10px' }}>
-          <button
-            onClick={() => setActiveTab('genres')}
-            style={{
-              flex: 1,
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-              border: 'none',
-              backgroundColor: activeTab === 'genres' ? 'var(--bg-card)' : 'transparent',
-              color: activeTab === 'genres' ? 'var(--text-primary)' : 'var(--text-secondary)',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              borderBottom: activeTab === 'genres' ? '2px solid var(--accent-solid)' : '2px solid transparent',
-              transition: 'all var(--transition-fast)'
-            }}
-          >
-            <Compass size={15} />
-            <span>Genres & Vibes ({selectedGenres.length})</span>
-          </button>
+        {/* Echo Segmented Tab Switcher */}
+        <div style={{ padding: '14px 20px 0' }}>
+          <div className="echo-segmented-control">
+            <button
+              type="button"
+              onClick={() => setActiveTab('genres')}
+              className={`echo-segmented-btn ${activeTab === 'genres' ? 'active' : ''}`}
+            >
+              <Compass size={14} />
+              <span>Genres ({selectedGenres.length})</span>
+            </button>
 
-          <button
-            onClick={() => setActiveTab('artists')}
-            style={{
-              flex: 1,
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-md)',
-              border: 'none',
-              backgroundColor: activeTab === 'artists' ? 'var(--bg-card)' : 'transparent',
-              color: activeTab === 'artists' ? 'var(--text-primary)' : 'var(--text-secondary)',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              borderBottom: activeTab === 'artists' ? '2px solid var(--accent-solid)' : '2px solid transparent',
-              transition: 'all var(--transition-fast)'
-            }}
-          >
-            <User size={15} />
-            <span>Favorite Artists ({selectedArtists.length})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('artists')}
+              className={`echo-segmented-btn ${activeTab === 'artists' ? 'active' : ''}`}
+            >
+              <User size={14} />
+              <span>Artists ({selectedArtists.length})</span>
+            </button>
+          </div>
         </div>
 
-        {/* Scrollable Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px', maxHeight: '380px' }}>
+        {/* Scrollable Selection Grid */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px', maxHeight: '380px' }}>
           {activeTab === 'genres' ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))', gap: '10px' }}>
               {GENRES.map((g) => {
                 const isSelected = selectedGenres.includes(g.name);
                 return (
                   <button
                     key={g.id}
+                    type="button"
                     onClick={() => toggleGenre(g.name)}
+                    className={`echo-chip ${isSelected ? 'active' : ''}`}
                     style={{
                       padding: '12px 14px',
                       borderRadius: 'var(--radius-lg)',
-                      backgroundColor: isSelected ? 'var(--accent-solid)' : 'var(--bg-card)',
-                      color: isSelected ? 'var(--accent-text)' : 'var(--text-primary)',
-                      border: isSelected ? '1px solid var(--accent-solid)' : '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      fontSize: '0.82rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      boxShadow: isSelected ? 'var(--shadow-sm)' : 'none',
-                      transition: 'all var(--transition-fast)'
+                      justifyContent: 'flex-start',
+                      width: '100%'
                     }}
                   >
-                    <span style={{ fontSize: '1.1rem' }}>{g.icon}</span>
-                    <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <span style={{ fontSize: '1.05rem' }}>{g.icon}</span>
+                    <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }}>
                       {g.name}
                     </span>
                     {isSelected && <Check size={14} style={{ flexShrink: 0 }} />}
@@ -267,24 +192,25 @@ export default function InterestPickerModal({ isOpen, onClose }) {
               })}
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))', gap: '10px' }}>
               {ARTISTS.map((artist) => {
                 const isSelected = selectedArtists.includes(artist.name);
                 return (
                   <button
                     key={artist.name}
+                    type="button"
                     onClick={() => toggleArtist(artist.name)}
                     style={{
                       padding: '10px 12px',
                       borderRadius: 'var(--radius-lg)',
-                      backgroundColor: isSelected ? 'var(--accent-subtle)' : 'var(--bg-card)',
+                      backgroundColor: isSelected ? 'var(--echo-accent-soft)' : 'var(--bg-card)',
                       color: 'var(--text-primary)',
-                      border: isSelected ? '2px solid var(--accent-solid)' : '1px solid var(--border-subtle)',
+                      border: isSelected ? '1.5px solid var(--echo-accent)' : '1px solid var(--border-subtle)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '10px',
                       fontSize: '0.8rem',
-                      fontWeight: 600,
+                      fontWeight: 650,
                       cursor: 'pointer',
                       textAlign: 'left',
                       transition: 'all var(--transition-fast)'
@@ -300,8 +226,7 @@ export default function InterestPickerModal({ isOpen, onClose }) {
                         backgroundColor: 'var(--bg-surface)',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        position: 'relative'
+                        justifyContent: 'center'
                       }}
                     >
                       <img
@@ -311,27 +236,8 @@ export default function InterestPickerModal({ isOpen, onClose }) {
                         style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                         onError={(e) => {
                           e.target.style.display = 'none';
-                          if (e.target.nextSibling) {
-                            e.target.nextSibling.style.display = 'flex';
-                          }
                         }}
                       />
-                      <div
-                        style={{
-                          display: 'none',
-                          width: '100%',
-                          height: '100%',
-                          borderRadius: '50%',
-                          backgroundColor: 'var(--accent-solid)',
-                          color: 'var(--accent-text)',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontWeight: 700,
-                          fontSize: '0.85rem'
-                        }}
-                      >
-                        {artist.name[0]}
-                      </div>
                     </div>
 
                     <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -344,8 +250,8 @@ export default function InterestPickerModal({ isOpen, onClose }) {
                           width: '18px',
                           height: '18px',
                           borderRadius: '50%',
-                          backgroundColor: 'var(--accent-solid)',
-                          color: 'var(--accent-text)',
+                          backgroundColor: 'var(--echo-accent)',
+                          color: '#ffffff',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -362,49 +268,46 @@ export default function InterestPickerModal({ isOpen, onClose }) {
           )}
         </div>
 
-        {/* Modal Footer */}
-        <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'var(--bg-surface)' }}>
+        {/* Footer */}
+        <div style={{ padding: '14px 20px', borderTop: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'var(--bg-surface)' }}>
           <button
+            type="button"
             onClick={handleSkip}
             style={{
-              padding: '8px 14px',
+              padding: '8px 12px',
               borderRadius: 'var(--radius-full)',
-              backgroundColor: 'transparent',
-              border: 'none',
               color: 'var(--text-muted)',
               fontSize: '0.8rem',
-              fontWeight: 600,
-              cursor: 'pointer'
+              fontWeight: 600
             }}
           >
             Skip for now
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+            <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
               {totalSelected > 0 ? `${totalSelected} selected` : 'Select at least 1'}
             </span>
 
             <button
+              type="button"
               onClick={handleSave}
               disabled={totalSelected === 0}
               style={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '8px',
+                gap: '6px',
                 padding: '9px 20px',
                 borderRadius: 'var(--radius-full)',
-                backgroundColor: totalSelected > 0 ? 'var(--accent-solid)' : 'var(--bg-card)',
+                backgroundColor: totalSelected > 0 ? 'var(--accent-solid)' : 'var(--bg-surface)',
                 color: totalSelected > 0 ? 'var(--accent-text)' : 'var(--text-muted)',
-                fontSize: '0.85rem',
+                fontSize: '0.84rem',
                 fontWeight: 700,
-                border: 'none',
                 cursor: totalSelected > 0 ? 'pointer' : 'not-allowed',
-                boxShadow: totalSelected > 0 ? 'var(--shadow-md)' : 'none',
-                transition: 'all var(--transition-fast)'
+                boxShadow: totalSelected > 0 ? 'var(--shadow-sm)' : 'none'
               }}
             >
-              <span>Save & Continue</span>
+              <span>Save &amp; Continue</span>
               <ChevronRight size={15} />
             </button>
           </div>

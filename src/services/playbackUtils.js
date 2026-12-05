@@ -118,6 +118,46 @@ export const buildTrackSearchQuery = (track) => {
 
 export const appendQueueTrack = (queue, track) => [...(Array.isArray(queue) ? queue : []), track];
 
+export const insertPlayNextTrack = (queue, queueIndex, track) => {
+  const list = Array.isArray(queue) ? queue.filter(Boolean) : [];
+  if (!track || !track.id) {
+    return { queue: list, queueIndex: typeof queueIndex === 'number' ? queueIndex : 0 };
+  }
+  if (list.length === 0) {
+    return { queue: [track], queueIndex: 0 };
+  }
+
+  const safeIdx = typeof queueIndex === 'number' && queueIndex >= 0 && queueIndex < list.length
+    ? queueIndex
+    : 0;
+  const activeTrack = list[safeIdx];
+
+  // If the requested track is already the currently playing item, leave the queue untouched.
+  if (activeTrack && activeTrack.id === track.id) {
+    return { queue: list, queueIndex: safeIdx };
+  }
+
+  let adjustedIdx = safeIdx;
+  const filtered = [];
+  list.forEach((item, idx) => {
+    if (item?.id === track.id) {
+      if (idx < safeIdx) adjustedIdx -= 1;
+      return;
+    }
+    filtered.push(item);
+  });
+
+  const clampedIdx = Math.max(0, Math.min(filtered.length - 1, adjustedIdx));
+  const insertAt = filtered.length > 0 ? clampedIdx + 1 : 0;
+  const nextQueue = [
+    ...filtered.slice(0, insertAt),
+    track,
+    ...filtered.slice(insertAt)
+  ];
+
+  return { queue: nextQueue, queueIndex: filtered.length > 0 ? clampedIdx : 0 };
+};
+
 export const getNextQueuedTrack = (queue, queueIndex) => {
   const nextIndex = queueIndex + 1;
   return Array.isArray(queue) && nextIndex >= 0 && nextIndex < queue.length

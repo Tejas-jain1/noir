@@ -2,13 +2,25 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
-import { Play, Pause, Heart, MoreVertical, ListPlus, FolderPlus, User, Disc } from 'lucide-react';
-import { NOIR_TRACK_ARTWORK_FALLBACK, getTrackFallbackArtwork, handleArtworkError } from '../services/artworkUtils';
+import {
+  Play,
+  Pause,
+  Heart,
+  MoreHorizontal,
+  ListPlus,
+  ListStart,
+  FolderPlus,
+  User,
+  Disc,
+  Dna,
+  EyeOff
+} from 'lucide-react';
+import { getTrackFallbackArtwork, handleArtworkError } from '../services/artworkUtils';
 
 export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null }) {
   const navigate = useNavigate();
-  const { currentTrack, isPlaying, playTrack, togglePlay, addToQueue } = usePlayer();
-  const { isLiked, toggleLike } = useLibrary();
+  const { currentTrack, isPlaying, playTrack, togglePlay, playNext, addToQueue, openSongDna } = usePlayer();
+  const { isLiked, toggleLike, excludeTrack } = useLibrary();
 
   const [showMenu, setShowMenu] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -33,22 +45,23 @@ export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null
         setIsHovered(false);
         setShowMenu(false);
       }}
+      onClick={handleCardClick}
       style={{
-        backgroundColor: 'var(--bg-card)',
-        borderRadius: 'var(--radius-lg)',
-        padding: '14px',
-        border: '1px solid var(--border-subtle)',
+        background: isCurrent ? 'var(--bg-card-hover)' : 'var(--bg-card)',
+        borderRadius: 'var(--radius-xl)',
+        padding: '11px',
+        border: '1px solid',
+        borderColor: isCurrent ? 'var(--echo-accent-border)' : isHovered ? 'var(--border-medium)' : 'var(--border-subtle)',
         display: 'flex',
         flexDirection: 'column',
         position: 'relative',
         transition: 'transform var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast)',
-        transform: isHovered ? 'translateY(-4px)' : 'none',
+        transform: isHovered ? 'translateY(-3px)' : 'none',
         boxShadow: isHovered ? 'var(--shadow-md)' : 'none',
         cursor: 'pointer'
       }}
-      onClick={handleCardClick}
     >
-      {/* Thumbnail Container */}
+      {/* Square Echo Artwork */}
       <div
         style={{
           width: '100%',
@@ -67,139 +80,165 @@ export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            transition: 'transform 0.4s ease',
+            transition: 'transform 0.45s cubic-bezier(0.16, 1, 0.3, 1)',
             transform: isHovered ? 'scale(1.05)' : 'scale(1)'
           }}
           onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(track.title, track.artist))}
         />
 
-        {/* Audio Visualizer Badge if currently active */}
-        {isCurrent && (
+        {/* Echo-style subtle top-left corner indicator / Visualizer */}
+        {isCurrent ? (
           <div
             style={{
               position: 'absolute',
-              top: '10px',
-              left: '10px',
-              backgroundColor: 'rgba(0, 0, 0, 0.75)',
-              backdropFilter: 'blur(6px)',
-              padding: '6px 8px',
+              top: '8px',
+              left: '8px',
+              backgroundColor: 'rgba(10, 10, 14, 0.72)',
+              backdropFilter: 'blur(10px)',
+              padding: '5px 8px',
               borderRadius: 'var(--radius-full)',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px'
+              gap: '5px',
+              border: '1px solid rgba(255,255,255,0.16)'
             }}
           >
             <div className={`audio-visualizer ${isThisPlaying ? 'is-playing' : ''}`}>
-              <span />
-              <span />
-              <span />
+              <span style={{ backgroundColor: 'var(--echo-accent)' }} />
+              <span style={{ backgroundColor: 'var(--echo-accent)' }} />
+              <span style={{ backgroundColor: 'var(--echo-accent)' }} />
             </div>
+          </div>
+        ) : (
+          <div
+            style={{
+              position: 'absolute',
+              top: '8px',
+              left: '8px',
+              width: '24px',
+              height: '24px',
+              borderRadius: '50%',
+              backgroundColor: 'rgba(10, 10, 14, 0.45)',
+              backdropFilter: 'blur(6px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'rgba(255, 255, 255, 0.9)',
+              border: '1px solid rgba(255, 255, 255, 0.16)',
+              opacity: 0.88
+            }}
+          >
+            <Disc size={12} />
           </div>
         )}
 
-        {/* Floating Play Button */}
+        {/* Floating Play Pill on Hover / Playing */}
         <div
           style={{
             position: 'absolute',
-            bottom: '12px',
-            right: '12px',
-            opacity: (isHovered || isThisPlaying) ? 1 : 0,
-            transform: (isHovered || isThisPlaying) ? 'translateY(0)' : 'translateY(10px)',
+            bottom: '10px',
+            right: '10px',
+            opacity: isHovered || isThisPlaying ? 1 : 0,
+            transform: isHovered || isThisPlaying ? 'translateY(0) scale(1)' : 'translateY(8px) scale(0.92)',
             transition: 'all var(--transition-fast)'
           }}
         >
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               handleCardClick();
             }}
             style={{
-              width: '44px',
-              height: '44px',
+              width: '40px',
+              height: '40px',
               borderRadius: '50%',
               backgroundColor: 'var(--accent-solid)',
               color: 'var(--accent-text)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: 'var(--shadow-md)',
-              transition: 'transform var(--transition-fast)'
+              boxShadow: 'var(--shadow-md)'
             }}
             title={isThisPlaying ? 'Pause' : 'Play'}
           >
-            {isThisPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" style={{ marginLeft: '2px' }} />}
+            {isThisPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: '2px' }} />}
           </button>
         </div>
       </div>
 
       {/* Info & Metadata */}
-      <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', minWidth: 0 }}>
+      <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', minWidth: 0 }}>
           <h4
             style={{
-              fontSize: '0.925rem',
-              fontWeight: 600,
+              fontSize: '0.89rem',
+              fontWeight: 700,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              color: isCurrent ? 'var(--accent-solid)' : 'var(--text-primary)',
+              color: isCurrent ? 'var(--echo-accent)' : 'var(--text-primary)',
               flex: 1,
-              minWidth: 0
+              minWidth: 0,
+              margin: 0
             }}
             title={track.title}
           >
             {track.title}
           </h4>
 
-          {/* Card Context Menu Trigger */}
+          {/* Context Menu Trigger */}
           <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
             <button
+              type="button"
               onClick={() => setShowMenu(!showMenu)}
               style={{
                 color: 'var(--text-muted)',
-                padding: '2px',
-                borderRadius: '4px',
+                width: '26px',
+                height: '26px',
+                borderRadius: 'var(--radius-full)',
                 display: 'flex',
-                alignItems: 'center'
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: showMenu ? 'var(--bg-surface-hover)' : 'transparent'
               }}
               title="More options"
             >
-              <MoreVertical size={16} />
+              <MoreHorizontal size={15} />
             </button>
 
-            {/* Dropdown Menu */}
             {showMenu && (
               <div
+                className="echo-glass-strong animate-fade-in"
                 style={{
                   position: 'absolute',
-                  top: '100%',
+                  top: 'calc(100% + 4px)',
                   right: 0,
-                  backgroundColor: 'var(--bg-surface)',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--border-medium)',
-                  boxShadow: 'var(--shadow-lg)',
+                  borderRadius: 'var(--radius-lg)',
                   padding: '6px',
-                  minWidth: '160px',
-                  zIndex: 50,
+                  minWidth: '176px',
+                  zIndex: 80,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '2px'
                 }}
               >
                 <button
+                  className="popover-item"
+                  onClick={() => {
+                    playNext(track);
+                    setShowMenu(false);
+                  }}
+                >
+                  <ListStart size={15} />
+                  <span>Play Next</span>
+                </button>
+
+                <button
+                  className="popover-item"
                   onClick={() => {
                     addToQueue(track);
                     setShowMenu(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: '0.8rem',
-                    color: 'var(--text-primary)',
-                    textAlign: 'left'
                   }}
                 >
                   <ListPlus size={15} />
@@ -207,19 +246,10 @@ export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null
                 </button>
 
                 <button
+                  className="popover-item"
                   onClick={() => {
                     if (onOpenAddToPlaylist) onOpenAddToPlaylist(track);
                     setShowMenu(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: '0.8rem',
-                    color: 'var(--text-primary)',
-                    textAlign: 'left'
                   }}
                 >
                   <FolderPlus size={15} />
@@ -227,41 +257,23 @@ export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null
                 </button>
 
                 <button
+                  className="popover-item"
                   onClick={() => {
                     toggleLike(track);
                     setShowMenu(false);
                   }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: '0.8rem',
-                    color: liked ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    textAlign: 'left'
-                  }}
                 >
-                  <Heart size={15} fill={liked ? 'currentColor' : 'none'} />
-                  <span>{liked ? 'Unlike' : 'Like'}</span>
+                  <Heart size={15} fill={liked ? 'currentColor' : 'none'} style={{ color: liked ? 'var(--echo-accent)' : 'currentColor' }} />
+                  <span>{liked ? 'Remove Like' : 'Like Song'}</span>
                 </button>
 
-                <div style={{ height: '1px', backgroundColor: 'var(--border-subtle)', margin: '4px 0' }} />
+                <div className="popover-divider" />
 
                 <button
+                  className="popover-item"
                   onClick={() => {
                     navigate(`/artist/${encodeURIComponent(track.artist)}`);
                     setShowMenu(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: '0.8rem',
-                    color: 'var(--text-primary)',
-                    textAlign: 'left'
                   }}
                 >
                   <User size={15} />
@@ -269,24 +281,38 @@ export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null
                 </button>
 
                 <button
+                  className="popover-item"
                   onClick={() => {
                     const albumTarget = track.albumId || track.album || 'featured';
                     navigate(`/album/${encodeURIComponent(albumTarget)}`);
                     setShowMenu(false);
                   }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontSize: '0.8rem',
-                    color: 'var(--text-primary)',
-                    textAlign: 'left'
-                  }}
                 >
                   <Disc size={15} />
                   <span>View Album</span>
+                </button>
+
+                <button
+                  className="popover-item"
+                  onClick={() => {
+                    openSongDna(track);
+                    setShowMenu(false);
+                  }}
+                >
+                  <Dna size={15} />
+                  <span>Song DNA</span>
+                </button>
+
+                <button
+                  className="popover-item"
+                  style={{ color: 'var(--text-secondary)' }}
+                  onClick={() => {
+                    excludeTrack(track);
+                    setShowMenu(false);
+                  }}
+                >
+                  <EyeOff size={15} />
+                  <span>Not Interested</span>
                 </button>
               </div>
             )}
@@ -298,8 +324,9 @@ export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null
             e.stopPropagation();
             navigate(`/artist/${encodeURIComponent(track.artist)}`);
           }}
+          className="hover-underline"
           style={{
-            fontSize: '0.8rem',
+            fontSize: '0.78rem',
             color: 'var(--text-secondary)',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
@@ -313,7 +340,7 @@ export default function MusicCard({ track, onOpenAddToPlaylist, playQueue = null
         </p>
 
         {track.durationFormatted && (
-          <span style={{ fontSize: '0.725rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
             {track.durationFormatted}
           </span>
         )}

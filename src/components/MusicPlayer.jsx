@@ -23,7 +23,10 @@ import {
   Radio,
   Music2,
   MoreHorizontal,
-  Loader2
+  Loader2,
+  Dna,
+  SlidersHorizontal,
+  EyeOff
 } from 'lucide-react';
 
 export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
@@ -51,10 +54,15 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
     autoplayEnabled,
     toggleAutoplay,
     addToQueue,
+    openSongDna,
+    openAudioEffects,
+    eqSettings,
+    sleepTimerMode,
+    playbackRate,
     setIsMobilePlayerOpen
   } = usePlayer();
 
-  const { isLiked, toggleLike } = useLibrary();
+  const { isLiked, toggleLike, excludeTrack } = useLibrary();
 
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubValue, setScrubValue] = useState(0);
@@ -126,31 +134,6 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
           userSelect: 'none'
         }}
       >
-        {/* Slim progress bar line at top for mobile mini-player */}
-        <div
-          className="mobile-only"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: '2.5px',
-            backgroundColor: 'var(--border-subtle)',
-            overflow: 'hidden',
-            borderTopLeftRadius: 'inherit',
-            borderTopRightRadius: 'inherit'
-          }}
-        >
-          <div
-            style={{
-              height: '100%',
-              width: `${progressPercent}%`,
-              backgroundColor: 'var(--accent-solid)',
-              transition: 'width 0.2s linear'
-            }}
-          />
-        </div>
-
         {/* ========================================================
             1. Track Info (Left on Desktop & Left on Mobile)
             ======================================================== */}
@@ -166,54 +149,97 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
           }}
           onClick={() => setIsMobilePlayerOpen(true)}
         >
+          {/* Artwork with Echo circular progress ring on mobile / rounded cover on desktop */}
           <div
             className="mini-player-art"
             style={{
               position: 'relative',
-              width: '46px',
-              height: '46px',
-              borderRadius: '10px',
-              overflow: 'hidden',
+              width: '48px',
+              height: '48px',
+              borderRadius: '14px',
               flexShrink: 0,
-              backgroundColor: 'var(--bg-surface)',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.25)'
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
             }}
             title="Click to expand player"
           >
-            <img
-              src={currentTrack.thumbnail || getTrackFallbackArtwork(currentTrack.title, currentTrack.artist)}
-              alt={currentTrack.title}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(currentTrack.title, currentTrack.artist))}
-            />
+            {/* Mobile Echo circular progress ring */}
+            <svg
+              className="mobile-only"
+              width="48"
+              height="48"
+              viewBox="0 0 48 48"
+              style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)', pointerEvents: 'none' }}
+            >
+              <circle
+                cx="24"
+                cy="24"
+                r="21.5"
+                fill="none"
+                stroke="var(--border-medium)"
+                strokeWidth="2.5"
+              />
+              <circle
+                cx="24"
+                cy="24"
+                r="21.5"
+                fill="none"
+                stroke="var(--echo-accent)"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray={`${2 * Math.PI * 21.5}`}
+                strokeDashoffset={`${2 * Math.PI * 21.5 * (1 - Math.min(1, Math.max(0, progressPercent / 100)))}`}
+                style={{ transition: 'stroke-dashoffset 0.25s linear' }}
+              />
+            </svg>
 
-            {isBuffering && (
-              <div
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  backgroundColor: 'rgba(0, 0, 0, 0.55)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#ffffff'
-                }}
-              >
-                <Loader2 size={16} className="brand-logo-spin" />
-              </div>
-            )}
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: 'var(--radius-md)',
+                overflow: 'hidden',
+                backgroundColor: 'var(--bg-surface)',
+                boxShadow: 'var(--shadow-sm)',
+                position: 'relative'
+              }}
+            >
+              <img
+                src={currentTrack.thumbnail || getTrackFallbackArtwork(currentTrack.title, currentTrack.artist)}
+                alt={currentTrack.title}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                onError={(e) => handleArtworkError(e, getTrackFallbackArtwork(currentTrack.title, currentTrack.artist))}
+              />
+
+              {isBuffering && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#ffffff'
+                  }}
+                >
+                  <Loader2 size={15} className="brand-logo-spin" />
+                </div>
+              )}
+            </div>
           </div>
 
           <div style={{ minWidth: 0, overflow: 'hidden', flex: 1 }}>
             <div
               style={{
-                fontWeight: 600,
-                fontSize: '0.875rem',
+                fontWeight: 700,
+                fontSize: '0.88rem',
                 color: 'var(--text-primary)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                letterSpacing: '-0.01em',
+                letterSpacing: '-0.015em',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px'
@@ -227,11 +253,11 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
                     fontSize: '0.62rem',
                     fontWeight: 700,
                     textTransform: 'uppercase',
-                    padding: '1px 5px',
+                    padding: '1px 6px',
                     borderRadius: '9999px',
-                    backgroundColor: 'var(--bg-surface)',
-                    color: 'var(--accent-solid)',
-                    border: '1px solid var(--border-medium)',
+                    backgroundColor: 'var(--echo-accent-soft)',
+                    color: 'var(--echo-accent)',
+                    border: '1px solid var(--echo-accent-border)',
                     flexShrink: 0
                   }}
                 >
@@ -241,7 +267,7 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
             </div>
             <div
               style={{
-                fontSize: '0.75rem',
+                fontSize: '0.74rem',
                 color: 'var(--text-secondary)',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
@@ -262,7 +288,7 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
               toggleLike(currentTrack);
             }}
             style={{
-              color: liked ? 'var(--accent-solid)' : 'var(--text-muted)',
+              color: liked ? 'var(--echo-accent)' : 'var(--text-muted)',
               padding: '6px',
               borderRadius: '50%',
               display: 'flex',
@@ -306,13 +332,13 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
             <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
           </button>
 
-          {/* Play / Pause Circular Button */}
+          {/* Play / Pause Echo Squircle Button */}
           <button
             onClick={togglePlay}
             style={{
               width: '38px',
               height: '38px',
-              borderRadius: '50%',
+              borderRadius: '13px',
               backgroundColor: 'var(--accent-solid)',
               color: 'var(--accent-text)',
               display: 'flex',
@@ -415,19 +441,19 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
               <SkipBack size={19} />
             </button>
 
-            {/* Play / Pause Circular Button */}
+            {/* Play / Pause Button */}
             <button
               onClick={togglePlay}
               style={{
                 width: '40px',
                 height: '40px',
-                borderRadius: '50%',
+                borderRadius: '14px',
                 backgroundColor: 'var(--accent-solid)',
                 color: 'var(--accent-text)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 4px 14px rgba(147, 51, 234, 0.35)',
+                boxShadow: 'var(--shadow-sm)',
                 cursor: 'pointer',
                 transition: 'transform var(--transition-fast)'
               }}
@@ -617,20 +643,15 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
         {isMenuOpen && (
           <div
             ref={menuRef}
-            className="player-context-popover"
+            className="player-context-popover echo-glass-strong"
             style={{
               position: 'absolute',
               bottom: 'calc(100% + 10px)',
               right: '16px',
-              width: '230px',
+              width: '236px',
               maxWidth: 'calc(100vw - 32px)',
-              backgroundColor: 'var(--bg-card)',
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
-              border: '1px solid var(--border-medium)',
-              borderRadius: '16px',
-              padding: '6px',
-              boxShadow: '0 18px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.05)',
+              borderRadius: '20px',
+              padding: '7px',
               zIndex: 1000,
               animation: 'menuSlideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1)',
               display: 'flex',
@@ -662,6 +683,38 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
               <span>Ambient Mode</span>
             </button>
 
+            {/* 2b. Song DNA */}
+            <button
+              onClick={() => {
+                openSongDna(currentTrack);
+                setIsMenuOpen(false);
+              }}
+              className="popover-item"
+            >
+              <Dna size={16} style={{ color: 'var(--accent-solid)' }} />
+              <span>Song DNA</span>
+            </button>
+
+            {/* 2c. Audio, EQ & Sleep Timer */}
+            <button
+              onClick={() => {
+                openAudioEffects();
+                setIsMenuOpen(false);
+              }}
+              className="popover-item"
+              style={{ justifyContent: 'space-between' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <SlidersHorizontal size={16} />
+                <span>Audio & Sleep Timer</span>
+              </div>
+              {(eqSettings?.enabled || sleepTimerMode !== 'off' || Math.abs((playbackRate || 1) - 1) > 0.01) && (
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '2px 7px', borderRadius: '9999px', backgroundColor: 'var(--accent-solid)', color: 'var(--accent-text)' }}>
+                  Active
+                </span>
+              )}
+            </button>
+
             {/* Divider */}
             <div className="popover-divider" />
 
@@ -689,6 +742,18 @@ export default function MusicPlayer({ onOpenQueue, onOpenAddToPlaylist }) {
             >
               <ListPlus size={16} />
               <span>Add to queue</span>
+            </button>
+
+            {/* 4b. Exclude from Recommendations */}
+            <button
+              onClick={() => {
+                excludeTrack(currentTrack);
+                setIsMenuOpen(false);
+              }}
+              className="popover-item"
+            >
+              <EyeOff size={16} />
+              <span>Don&apos;t recommend</span>
             </button>
 
             {/* Divider */}
