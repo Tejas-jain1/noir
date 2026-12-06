@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
-import { Play, Pause, Heart, MoreHorizontal, Trash2, ListPlus, ListStart, FolderPlus, Dna, EyeOff } from 'lucide-react';
+import { Play, Pause, Heart, MoreHorizontal, Trash2, ListPlus, ListStart, FolderPlus, Dna, EyeOff, User, Disc } from 'lucide-react';
 import { SpotifyMark } from './ImportSpotifyButton';
 import { getTrackFallbackArtwork, handleArtworkError } from '../services/artworkUtils';
 
@@ -13,6 +14,7 @@ export default function TrackRow({
   onOpenAddToPlaylist = null,
   onTrackPlay = null
 }) {
+  const navigate = useNavigate();
   const { currentTrack, isPlaying, playTrack, togglePlay, playNext, addToQueue, openSongDna } = usePlayer();
   const { isLiked, toggleLike, excludeTrack } = useLibrary();
 
@@ -138,12 +140,21 @@ export default function TrackRow({
           )}
 
           <div
+            onClick={(e) => {
+              if (!track.artist) return;
+              e.stopPropagation();
+              navigate(`/artist/${encodeURIComponent(track.artist.split(',')[0].trim())}`);
+            }}
+            className={track.artist ? 'hover-underline' : ''}
             style={{
               fontSize: '0.75rem',
               color: 'var(--text-secondary)',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
-              textOverflow: 'ellipsis'
+              textOverflow: 'ellipsis',
+              cursor: track.artist ? 'pointer' : 'inherit',
+              width: 'fit-content',
+              maxWidth: '100%'
             }}
             title={track.artist}
           >
@@ -160,13 +171,20 @@ export default function TrackRow({
 
       {/* 3. Album / Genre (Desktop only) */}
       <div
-        className="desktop-only"
+        className={`desktop-only ${(track.albumId || track.album) ? 'hover-underline' : ''}`}
+        onClick={(e) => {
+          const albumTarget = track.albumId || track.album;
+          if (!albumTarget) return;
+          e.stopPropagation();
+          navigate(`/album/${encodeURIComponent(albumTarget)}`);
+        }}
         style={{
           color: 'var(--text-secondary)',
           fontSize: '0.8rem',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
-          textOverflow: 'ellipsis'
+          textOverflow: 'ellipsis',
+          cursor: (track.albumId || track.album) ? 'pointer' : 'inherit'
         }}
       >
         {track.album || track.genre || 'Single'}
@@ -273,6 +291,31 @@ export default function TrackRow({
                 <span>Add to Playlist</span>
               </button>
             )}
+
+            <button
+              className="popover-item"
+              onClick={() => {
+                if (track.artist) {
+                  navigate(`/artist/${encodeURIComponent(track.artist.split(',')[0].trim())}`);
+                }
+                setShowMenu(false);
+              }}
+            >
+              <User size={15} />
+              <span>View Artist</span>
+            </button>
+
+            <button
+              className="popover-item"
+              onClick={() => {
+                const albumTarget = track.albumId || track.album || 'featured';
+                navigate(`/album/${encodeURIComponent(albumTarget)}`);
+                setShowMenu(false);
+              }}
+            >
+              <Disc size={15} />
+              <span>View Album</span>
+            </button>
 
             <button
               className="popover-item"

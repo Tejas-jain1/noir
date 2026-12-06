@@ -8,6 +8,7 @@ import {
   clearHomeFeedCache
 } from '../services/homeRecommendations';
 import MusicCard from '../components/MusicCard';
+import EchoSectionHeader from '../components/EchoSectionHeader';
 import {
   getTrackFallbackArtwork,
   getArtistFallbackAvatar,
@@ -17,7 +18,6 @@ import {
   Play,
   Pause,
   Sparkles,
-  ChevronRight,
   Heart,
   RotateCw,
   AlertCircle
@@ -32,39 +32,6 @@ const HOME_MOOD_CHIPS = [
   { id: 'focus', label: 'Focus', query: 'deep focus instrumental lofi beats' },
   { id: 'feel-good', label: 'Feel Good', query: 'happy feel good pop hits' }
 ];
-
-function EchoSectionHeader({ art, eyebrow, title, actionLabel, onAction }) {
-  return (
-    <div className="echo-section-header">
-      <div className="echo-section-title-group">
-        {art && (
-          <img
-            src={art}
-            alt=""
-            className="echo-section-micro-art"
-            loading="lazy"
-          />
-        )}
-        <div style={{ minWidth: 0 }}>
-          {eyebrow && <span className="echo-section-eyebrow">{eyebrow}</span>}
-          <h2 className="echo-section-title">{title}</h2>
-        </div>
-      </div>
-
-      {actionLabel && onAction && (
-        <button
-          type="button"
-          onClick={onAction}
-          className="echo-chip"
-          style={{ padding: '6px 12px', fontSize: '0.76rem' }}
-        >
-          <span>{actionLabel}</span>
-          <ChevronRight size={14} />
-        </button>
-      )}
-    </div>
-  );
-}
 
 export default function Home({ onOpenAddToPlaylist }) {
   const { playTrack, currentTrack, isPlaying, togglePlay } = usePlayer();

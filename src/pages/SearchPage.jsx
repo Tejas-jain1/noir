@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
@@ -7,6 +7,7 @@ import { storage } from '../services/storage';
 import { createSingleTrackQueue } from '../services/playbackUtils';
 import TrackList from '../components/TrackList';
 import SearchSuggestions from '../components/SearchSuggestions';
+import EchoSectionHeader from '../components/EchoSectionHeader';
 import { importAndStreamSpotify, isSpotifyUrl } from '../services/spotifyImport';
 import { getTrackFallbackArtwork, handleArtworkError } from '../services/artworkUtils';
 import { FEATURED_ARTISTS_POOL } from '../services/homeRecommendations';
@@ -14,35 +15,49 @@ import {
   Search,
   Loader2,
   Play,
+  Shuffle,
   Music,
   PlusCircle,
   CheckCircle2,
   ArrowLeft,
   X,
   Compass,
-  Clock
+  Clock,
+  AlertCircle,
+  RotateCw
 } from 'lucide-react';
 
-// Echo Music search page.png inspired vivid gradient browse tiles (using real CDN artwork blends + dynamic queries)
+// Preserves the existing Browse Genres & Vibes section styling, images, gradients, and layout
 const BROWSE_CATEGORIES = [
-  { id: 'hits', label: 'Top Hits', query: 'top trending hits', gradient: 'linear-gradient(125deg, #d97706 0%, #f59e0b 100%)' },
-  { id: 'bollywood', label: 'Bollywood', query: 'bollywood blockbuster songs', gradient: 'linear-gradient(125deg, #be123c 0%, #f43f5e 100%)' },
-  { id: 'punjabi', label: 'Punjabi Party', query: 'punjabi party hits', gradient: 'linear-gradient(125deg, #7c3aed 0%, #a855f7 100%)' },
-  { id: 'lofi', label: 'Lo-Fi & Chill', query: 'lofi chill beats', gradient: 'linear-gradient(125deg, #059669 0%, #10b981 100%)' },
-  { id: 'hiphop', label: 'Hip-Hop', query: 'hip hop rap hits', gradient: 'linear-gradient(125deg, #1d4ed8 0%, #3b82f6 100%)' },
-  { id: 'pop', label: 'Pop', query: 'english pop hits', gradient: 'linear-gradient(125deg, #db2777 0%, #ec4899 100%)' },
-  { id: 'romantic', label: 'Romantic', query: 'romantic love songs', gradient: 'linear-gradient(125deg, #9333ea 0%, #ec4899 100%)' },
-  { id: 'workout', label: 'Workout', query: 'gym workout energy', gradient: 'linear-gradient(125deg, #c2410c 0%, #f97316 100%)' }
+  { id: 'hits', label: 'Top Hits', query: 'top hindi hits', useTrending: true, subtitle: 'Popular and trending tracks charting right now', gradient: 'linear-gradient(125deg, #d97706 0%, #f59e0b 100%)' },
+  { id: 'bollywood', label: 'Bollywood', query: 'bollywood hits', subtitle: 'Iconic & latest Hindi cinema soundtracks', gradient: 'linear-gradient(125deg, #be123c 0%, #f43f5e 100%)' },
+  { id: 'punjabi', label: 'Punjabi Party', query: 'punjabi party hits', subtitle: 'High-energy Punjabi club & Bhangra anthems', gradient: 'linear-gradient(125deg, #7c3aed 0%, #a855f7 100%)' },
+  { id: 'lofi', label: 'Lo-Fi & Chill', query: 'lofi chill hindi', subtitle: 'Laid-back lo-fi remixes and chill instrumentals', gradient: 'linear-gradient(125deg, #059669 0%, #10b981 100%)' },
+  { id: 'hiphop', label: 'Hip-Hop', query: 'hip hop rap hits', subtitle: 'Hard-hitting hip-hop bars, rap & trap tracks', gradient: 'linear-gradient(125deg, #1d4ed8 0%, #3b82f6 100%)' },
+  { id: 'pop', label: 'Pop', query: 'english pop hits', subtitle: 'Chart-topping pop hits and global earworms', gradient: 'linear-gradient(125deg, #db2777 0%, #ec4899 100%)' },
+  { id: 'romantic', label: 'Romantic', query: 'bollywood romantic songs', subtitle: 'Heartfelt melodies and soulful love songs', gradient: 'linear-gradient(125deg, #9333ea 0%, #ec4899 100%)' },
+  { id: 'workout', label: 'Workout', query: 'punjabi workout gym hits', subtitle: 'Upbeat pump-up tracks to power your session', gradient: 'linear-gradient(125deg, #c2410c 0%, #f97316 100%)' }
 ];
+
+// Session cache for instant state restoration when navigating back from Artist / Album pages
+const genreResultsCache = new Map();
 
 export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+
   const initialQuery = searchParams.get('q') || '';
+  const activeGenreId = searchParams.get('genre') || '';
+
+  const activeCategory = useMemo(
+    () => BROWSE_CATEGORIES.find((cat) => cat.id === activeGenreId) || null,
+    [activeGenreId]
+  );
 
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -53,11 +68,15 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
   const [isSuggestLoading, setIsSuggestLoading] = useState(false);
   const [recentSearches, setRecentSearches] = useState(() => storage.getRecentSearches());
 
-  const { playTrack, currentTrack, isPlaying, togglePlay } = usePlayer();
+  const { playTrack, currentTrack, isPlaying, togglePlay, toggleShuffle } = usePlayer();
   const { userPreferences, likedSongs, isLiked, toggleLike, importSpotifyPlaylist, setPlaylists, showToast, user } = useLibrary();
 
   const debounceSuggestTimerRef = useRef(null);
   const suggestRequestIdRef = useRef(0);
+  const searchRequestIdRef = useRef(0);
+
+  const effectiveSearchTerm = activeCategory ? activeCategory.query : query.trim();
+  const hasActiveView = Boolean(activeCategory || query.trim());
 
   const handleSpotifyAutoImport = async (rawUrl) => {
     try {
@@ -93,8 +112,8 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
     }
   }, [recentTracks.length]);
 
-  const personalizeTracks = (tracks, activeQuery = query) => {
-    if (!tracks || tracks.length === 0) return tracks;
+  const personalizeTracks = (tracks, activeQuery = '') => {
+    if (!Array.isArray(tracks) || tracks.length === 0) return [];
 
     const q = (activeQuery || '').trim().toLowerCase();
     const qTokens = q.split(/\s+/).filter(Boolean);
@@ -165,62 +184,122 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
     });
   };
 
-  useEffect(() => {
-    if (!query.trim()) {
-      setResults([]);
-      setLoading(false);
-      setHasMore(false);
+  // Unified fetch helper used for both Browse Genres & Vibes cards and text search
+  const executeDiscoveryFetch = async ({ category = null, rawQuery = '', requestedPage = 1, skipCache = false } = {}) => {
+    const cacheKey = category ? `genre:${category.id}` : `q:${rawQuery.trim().toLowerCase()}`;
+    if (requestedPage === 1 && !skipCache && genreResultsCache.has(cacheKey)) {
+      const cached = genreResultsCache.get(cacheKey);
+      setResults(cached.results);
+      setHasMore(cached.hasMore);
       setPage(1);
+      setLoading(false);
+      setSearchError('');
       return;
     }
 
-    setLoading(true);
-    setPage(1);
-    const handler = setTimeout(async () => {
-      try {
-        const data = await saavnApi.search(query.trim(), { page: 1 });
-        const sorted = personalizeTracks(data.results || [], query.trim());
-        setResults(sorted);
-        setHasMore(Boolean(data.hasMore));
-      } catch (err) {
-        console.error('Search error:', err);
-      } finally {
-        setLoading(false);
-      }
-    }, 280);
+    const reqId = ++searchRequestIdRef.current;
+    if (requestedPage === 1) {
+      setLoading(true);
+      setSearchError('');
+      setPage(1);
+    }
 
-    return () => clearTimeout(handler);
-  }, [query, userPreferences, likedSongs]);
-
-  const handleLoadMore = async () => {
-    if (loadingMore || !hasMore || !query.trim()) return;
-    setLoadingMore(true);
-    const nextPage = page + 1;
     try {
-      const data = await saavnApi.search(query.trim(), { page: nextPage });
-      if (data && Array.isArray(data.results) && data.results.length > 0) {
-        const sortedNew = personalizeTracks(data.results, query.trim());
+      let data = null;
+      if (category?.useTrending) {
+        data = await saavnApi.getTrending({ page: requestedPage, forceRefresh: skipCache });
+        if (!data || !Array.isArray(data.results) || data.results.length === 0) {
+          data = await saavnApi.search(category.query, { page: requestedPage, forceRefresh: skipCache });
+        }
+      } else {
+        const term = category ? category.query : rawQuery.trim();
+        data = await saavnApi.search(term, { page: requestedPage, forceRefresh: skipCache });
+      }
+
+      if (searchRequestIdRef.current !== reqId) return;
+
+      const rawList = Array.isArray(data?.results) ? data.results.filter(t => t && t.title) : [];
+      const sorted = category?.useTrending
+        ? rawList
+        : personalizeTracks(rawList, category ? category.query : rawQuery.trim());
+
+      if (requestedPage === 1) {
+        setResults(sorted);
+        setHasMore(Boolean(data?.hasMore));
+        if (sorted.length > 0) {
+          genreResultsCache.set(cacheKey, { results: sorted, hasMore: Boolean(data?.hasMore) });
+        }
+      } else {
         setResults(prev => {
           const existingIds = new Set(prev.map(t => t.id));
-          const uniqueNew = sortedNew.filter(t => !existingIds.has(t.id));
+          const uniqueNew = sorted.filter(t => !existingIds.has(t.id));
           return [...prev, ...uniqueNew];
         });
-        setPage(nextPage);
-        setHasMore(Boolean(data.hasMore));
-      } else {
-        setHasMore(false);
+        setPage(requestedPage);
+        setHasMore(Boolean(data?.hasMore) && sorted.length > 0);
       }
     } catch (err) {
-      console.warn('Failed to load more results:', err);
+      if (searchRequestIdRef.current !== reqId) return;
+      console.error('Search / Genre discovery error:', err);
+      if (requestedPage === 1) {
+        setResults([]);
+        setSearchError('Unable to load songs right now. Please check your connection and try again.');
+      }
       setHasMore(false);
     } finally {
-      setLoadingMore(false);
+      if (searchRequestIdRef.current === reqId) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   };
 
   useEffect(() => {
+    // Handles unknown ?genre=<id> gracefully without crashing
+    if (activeGenreId && !activeCategory) {
+      setResults([]);
+      setLoading(false);
+      setHasMore(false);
+      setSearchError('');
+      return;
+    }
+
+    if (!activeCategory && !query.trim()) {
+      searchRequestIdRef.current += 1;
+      setResults([]);
+      setLoading(false);
+      setHasMore(false);
+      setSearchError('');
+      setPage(1);
+      return;
+    }
+
+    if (activeCategory) {
+      executeDiscoveryFetch({ category: activeCategory, requestedPage: 1 });
+      return undefined;
+    }
+
+    const handler = setTimeout(() => {
+      executeDiscoveryFetch({ rawQuery: query.trim(), requestedPage: 1 });
+    }, 280);
+
+    return () => clearTimeout(handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGenreId, activeCategory, query]);
+
+  const handleLoadMore = () => {
+    if (loadingMore || !hasMore || !effectiveSearchTerm) return;
+    setLoadingMore(true);
+    executeDiscoveryFetch({
+      category: activeCategory,
+      rawQuery: query.trim(),
+      requestedPage: page + 1
+    });
+  };
+
+  useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed) {
+    if (!trimmed || activeCategory) {
       suggestRequestIdRef.current += 1;
       setSuggestions(null);
       setIsSuggestLoading(false);
@@ -252,7 +331,7 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
     return () => {
       if (debounceSuggestTimerRef.current) clearTimeout(debounceSuggestTimerRef.current);
     };
-  }, [query]);
+  }, [query, activeCategory]);
 
   const handleInputChange = (e) => {
     const val = e.target.value;
@@ -278,6 +357,21 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
     storage.addRecentSearch(s);
     setRecentSearches(storage.getRecentSearches());
     setIsDropdownOpen(false);
+  };
+
+  const handleGenreSelect = (category) => {
+    if (!category?.id) return;
+    setIsDropdownOpen(false);
+    setQuery('');
+    setSearchParams({ genre: category.id });
+  };
+
+  const handleClearToBrowse = () => {
+    setQuery('');
+    setSearchParams({});
+    setResults([]);
+    setSearchError('');
+    setSuggestions(null);
   };
 
   const handleSelectSongFromDropdown = async (song) => {
@@ -325,16 +419,37 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
     setRecentTracks(cleared);
   };
 
+  const handlePlayGenreQueue = () => {
+    if (results.length > 0) {
+      playTrack(results[0], results);
+    }
+  };
+
+  const handleShuffleGenreQueue = () => {
+    if (results.length > 0) {
+      const shuffled = [...results].sort(() => Math.random() - 0.5);
+      playTrack(shuffled[0], shuffled);
+      toggleShuffle();
+    }
+  };
+
   const topResult = results[0];
   const isTopPlaying = topResult && currentTrack?.id === topResult.id && isPlaying;
+  const activeQueueBuilder = (track) => (
+    activeCategory ? results : createSingleTrackQueue(track)
+  );
 
   return (
     <div className="page-container" style={{ gap: '24px' }}>
       {/* 1. Echo Big Bold Search Title + Discovery Link */}
       <div className="echo-page-header">
         <div className="echo-page-title-wrap">
-          <span className="echo-page-eyebrow">Catalog &amp; Spotify Link Import</span>
-          <h1 className="echo-page-title">Search</h1>
+          <span className="echo-page-eyebrow">
+            {activeCategory ? 'Genre & Vibe Discovery' : 'Catalog & Spotify Link Import'}
+          </span>
+          <h1 className="echo-page-title">
+            {activeCategory ? activeCategory.label : 'Search'}
+          </h1>
         </div>
 
         <button
@@ -349,17 +464,13 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
 
       {/* 2. Echo Frosted Pill Search Field (search page.png) */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', maxWidth: '720px' }}>
-        {query.trim() && (
+        {hasActiveView && (
           <button
             type="button"
-            onClick={() => {
-              setQuery('');
-              setSearchParams({});
-              setResults([]);
-            }}
+            onClick={handleClearToBrowse}
             className="echo-circle-btn"
-            aria-label="Clear search"
-            title="Clear"
+            aria-label="Back to Search and Genres"
+            title="Back to Browse Genres & Vibes"
           >
             <ArrowLeft size={18} />
           </button>
@@ -423,12 +534,7 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
           ) : query.trim() ? (
             <button
               type="button"
-              onClick={() => {
-                setQuery('');
-                setSearchParams({});
-                setResults([]);
-                setSuggestions(null);
-              }}
+              onClick={handleClearToBrowse}
               style={{
                 position: 'absolute',
                 right: '14px',
@@ -467,8 +573,35 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
         </div>
       </div>
 
-      {/* 3. Idle Browse State (Echo search page.png vivid gradient category cards + Recent Searches) */}
-      {!query.trim() && (
+      {/* Invalid / unknown genre param handling */}
+      {activeGenreId && !activeCategory && (
+        <div
+          className="echo-settings-group"
+          style={{
+            padding: '36px 20px',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '12px'
+          }}
+        >
+          <Music size={34} style={{ color: 'var(--text-muted)', opacity: 0.6 }} />
+          <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
+            Genre &ldquo;{activeGenreId}&rdquo; was not found
+          </h3>
+          <button
+            type="button"
+            onClick={handleClearToBrowse}
+            className="echo-chip active"
+          >
+            Back to Browse Genres &amp; Vibes
+          </button>
+        </div>
+      )}
+
+      {/* 3. Idle Browse State (Preserves Browse Genres & Vibes exactly) */}
+      {!hasActiveView && !(activeGenreId && !activeCategory) && (
         <>
           <section>
             <div className="echo-section-header">
@@ -489,9 +622,10 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => handleSuggestionClick(cat.query)}
+                    onClick={() => handleGenreSelect(cat)}
                     className="echo-genre-tile"
                     style={{ background: cat.gradient }}
+                    data-genre-id={cat.id}
                   >
                     {tileImg && (
                       <img
@@ -624,10 +758,139 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
         </>
       )}
 
-      {/* 4. Active Search Results */}
-      {query.trim() && (
+      {/* 4. Active Genre Discovery or Search Results */}
+      {hasActiveView && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
-          {!loading && results.length === 0 ? (
+          {/* Genre Banner when browsing a Genre card */}
+          {activeCategory && (
+            <div
+              style={{
+                borderRadius: 'var(--radius-2xl)',
+                background: activeCategory.gradient,
+                padding: '22px 24px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '16px',
+                color: '#ffffff',
+                boxShadow: 'var(--shadow-md)',
+                border: '1px solid rgba(255, 255, 255, 0.18)'
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', opacity: 0.88 }}>
+                  Browse Genre
+                </span>
+                <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(1.4rem, 3vw, 2rem)', fontWeight: 800, margin: '4px 0 4px', color: '#ffffff' }}>
+                  {activeCategory.label}
+                </h2>
+                <p style={{ margin: 0, fontSize: '0.86rem', opacity: 0.9 }}>
+                  {activeCategory.subtitle}
+                </p>
+              </div>
+
+              {results.length > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={handlePlayGenreQueue}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      padding: '10px 18px',
+                      borderRadius: 'var(--radius-full)',
+                      backgroundColor: '#ffffff',
+                      color: '#09090d',
+                      fontSize: '0.84rem',
+                      fontWeight: 800
+                    }}
+                  >
+                    <Play size={15} fill="currentColor" />
+                    <span>Play All</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleShuffleGenreQueue}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '10px 16px',
+                      borderRadius: 'var(--radius-full)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                      backdropFilter: 'blur(10px)',
+                      border: '1px solid rgba(255, 255, 255, 0.25)',
+                      color: '#ffffff',
+                      fontSize: '0.82rem',
+                      fontWeight: 700
+                    }}
+                  >
+                    <Shuffle size={14} />
+                    <span>Shuffle</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Loading State Skeleton */}
+          {loading && results.length === 0 ? (
+            <div
+              className="echo-settings-group"
+              aria-label="Loading genre and search songs"
+              style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '8px 6px'
+                  }}
+                >
+                  <div style={{ width: '42px', height: '42px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-surface)', flexShrink: 0 }} />
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div className="explore-skeleton-line" style={{ width: '42%', height: '12px' }} />
+                    <div className="explore-skeleton-line short" style={{ width: '26%', height: '10px' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : searchError ? (
+            /* Error state with safe Retry action */
+            <div
+              role="alert"
+              className="echo-settings-group"
+              style={{
+                padding: '44px 20px',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '12px',
+                color: 'var(--text-secondary)'
+              }}
+            >
+              <AlertCircle size={36} style={{ color: '#f87171' }} />
+              <h3 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-primary)', fontWeight: 700 }}>
+                {searchError}
+              </h3>
+              <button
+                type="button"
+                onClick={() => executeDiscoveryFetch({ category: activeCategory, rawQuery: query.trim(), requestedPage: 1, skipCache: true })}
+                className="echo-chip active"
+              >
+                <RotateCw size={14} />
+                <span>Try Again</span>
+              </button>
+            </div>
+          ) : !loading && results.length === 0 ? (
+            /* Empty state */
             <div
               className="echo-settings-group"
               style={{
@@ -642,16 +905,28 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
             >
               <Music size={40} strokeWidth={1.5} style={{ opacity: 0.4 }} />
               <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)', fontWeight: 700 }}>
-                No results found for &ldquo;{query}&rdquo;
+                {activeCategory
+                  ? `No songs available in ${activeCategory.label} right now`
+                  : `No results found for “${query}”`}
               </h3>
               <p style={{ margin: 0, fontSize: '0.86rem', maxWidth: '420px', lineHeight: 1.5 }}>
-                Check your spelling or try an artist, album, mood, or paste a public Spotify link.
+                {activeCategory
+                  ? 'Try refreshing or explore another genre below.'
+                  : 'Check your spelling or try an artist, album, mood, or paste a public Spotify link.'}
               </p>
+              <button
+                type="button"
+                onClick={handleClearToBrowse}
+                className="echo-chip"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                Back to Browse Genres &amp; Vibes
+              </button>
             </div>
           ) : (
             <>
-              {/* Top Result Glass Card */}
-              {topResult && (
+              {/* Top Result Glass Card (shown for text search or genre spotlight) */}
+              {topResult && !activeCategory && (
                 <section>
                   <EchoSectionHeader eyebrow="Best Match" title="Top Result" />
                   <div
@@ -728,12 +1003,19 @@ export default function SearchPage({ onOpenAddToPlaylist, onOpenSpotifyImport })
 
               {/* Songs Table */}
               <section>
-                <EchoSectionHeader eyebrow={`${results.length} matches`} title="Songs" />
+                <EchoSectionHeader
+                  eyebrow={activeCategory ? `${results.length} ${activeCategory.label} songs` : `${results.length} matches`}
+                  title={activeCategory ? `${activeCategory.label} Tracks` : 'Songs'}
+                />
 
                 <TrackList
                   tracks={results}
                   onOpenAddToPlaylist={onOpenAddToPlaylist}
-                  onTrackPlay={(track) => playTrack(track, createSingleTrackQueue(track), { searchQuery: query })}
+                  onTrackPlay={(track) => {
+                    const updated = storage.addRecentSearchTrack(track);
+                    setRecentTracks(updated);
+                    playTrack(track, activeQueueBuilder(track), { searchQuery: effectiveSearchTerm });
+                  }}
                 />
 
                 {hasMore && (
