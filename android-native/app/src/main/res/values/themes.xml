@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NOIR" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/noir_void_black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.NOIR.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/noir_void_black</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_noir_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.NOIR</item>
+    </style>
+</resources>

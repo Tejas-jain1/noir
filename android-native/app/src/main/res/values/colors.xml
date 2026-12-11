@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="noir_void_black">#FF09090C</color>
+    <color name="noir_charcoal">#FF111116</color>
+    <color name="noir_white">#FFFFFFFF</color>
+    <color name="noir_accent">#FFED5564</color>
+</resources>

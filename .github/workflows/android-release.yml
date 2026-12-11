@@ -1,0 +1,559 @@
+name: NOIR Android Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "android-native/**"
+      - ".github/workflows/android-release.yml"
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: "Version increment strategy (alpha = 1.0.0-alphaNN, patch = X.Y.(Z+1), minor = X.(Y+1).0, major = (X+1).0.0)"
+        required: false
+        default: "alpha"
+        type: choice
+        options:
+          - alpha
+          - patch
+          - minor
+          - major
+      custom_version_name:
+        description: "Optional explicit versionName (e.g. 1.0.0 or 1.0.1-beta01); leave blank to auto-increment"
+        required: false
+        default: ""
+        type: string
+      prerelease:
+        description: "Mark as GitHub pre-release (keep false so /releases/latest stays current for NOIR's updater)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: noir-android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  EXPECTED_SIGNING_CERT_SHA256: "9e8879f834e70cd7b960d40767b2a2d826c5c131d9c8553054be5554a6c11f0f"
+  ANDROID_PACKAGE_ID: "com.tejasjain.noir"
+
+jobs:
+  release:
+    name: Test, Build, Sign & Publish NOIR APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check duplicate commit & compute next version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RELEASE_TYPE: ${{ github.event.inputs.release_type || 'alpha' }}
+          INPUT_CUSTOM_VERSION_NAME: ${{ github.event.inputs.custom_version_name || '' }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          token = os.environ["GH_TOKEN"]
+          release_type = (os.environ.get("INPUT_RELEASE_TYPE") or "alpha").strip().lower()
+          custom_version_name = (os.environ.get("INPUT_CUSTOM_VERSION_NAME") or "").strip()
+          prerelease = (os.environ.get("INPUT_PRERELEASE") or "false").strip().lower() == "true"
+
+          def gh_get(url):
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "User-Agent": "NOIR-CI-Release",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      return json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as e:
+                  if e.code == 404:
+                      return []
+                  raise
+
+          def normalize_version(raw):
+              v = raw.strip()
+              if v.startswith(("v", "V")):
+                  v = v[1:]
+              v = v.split("+", 1)[0]
+              v = re.sub(r"-(debug|release)$", "", v, flags=re.IGNORECASE)
+              return v.strip()
+
+          def parse_version(raw):
+              norm = normalize_version(raw)
+              if not norm:
+                  return ([0], [])
+              parts = norm.split("-", 1)
+              core = []
+              for seg in parts[0].split("."):
+                  digits = "".join(ch for ch in seg if ch.isdigit())
+                  core.append(int(digits) if digits else 0)
+              if not core:
+                  core = [0]
+              pre_tokens = []
+              if len(parts) > 1 and parts[1].strip():
+                  for seg in re.split(r"[.\-_]", parts[1]):
+                      if not seg:
+                          continue
+                      for chunk in re.findall(r"[0-9]+|[a-zA-Z]+", seg):
+                          if chunk.isdigit():
+                              pre_tokens.append((0, int(chunk)))
+                          else:
+                              pre_tokens.append((1, chunk.lower()))
+              return (core, pre_tokens)
+
+          def compare_versions(left, right):
+              ac, ap = parse_version(left)
+              bc, bp = parse_version(right)
+              max_core = max(len(ac), len(bc))
+              for i in range(max_core):
+                  av = ac[i] if i < len(ac) else 0
+                  bv = bc[i] if i < len(bc) else 0
+                  if av != bv:
+                      return -1 if av < bv else 1
+              a_stable = len(ap) == 0
+              b_stable = len(bp) == 0
+              if a_stable and b_stable:
+                  return 0
+              if a_stable:
+                  return 1
+              if b_stable:
+                  return -1
+              for ta, tb in zip(ap, bp):
+                  if ta[0] != tb[0]:
+                      return -1 if ta[0] < tb[0] else 1
+                  if ta[1] != tb[1]:
+                      return -1 if ta[1] < tb[1] else 1
+              if len(ap) != len(bp):
+                  return -1 if len(ap) < len(bp) else 1
+              return 0
+
+          def extract_version_code(tag_name, name, body):
+              for candidate in (tag_name or "", name or ""):
+                  m = re.search(r"\+(\d+)(?:\D|$)", candidate)
+                  if m and int(m.group(1)) > 0:
+                      return int(m.group(1))
+              if body:
+                  m = re.search(
+                      r"(?im)(?:version[\s_-]*code|build(?:\s*number)?)\s*[:=#]\s*(\d+)",
+                      body,
+                  )
+                  if m and int(m.group(1)) > 0:
+                      return int(m.group(1))
+              return None
+
+          def read_committed_defaults():
+              gradle_path = "android-native/app/build.gradle.kts"
+              with open(gradle_path, "r", encoding="utf-8") as f:
+                  text = f.read()
+              m_code = re.search(
+                  r"val\s+resolvedVersionCode[\s\S]*?else\s*\{\s*(\d+)\s*\}",
+                  text,
+              ) or re.search(r"(?m)^\s*versionCode\s*=\s*(\d+)", text)
+              m_name = re.search(
+                  r'resolvedVersionName\s*=\s*rawVersionName\.ifEmpty\s*\{\s*"([^"]+)"\s*\}',
+                  text,
+              ) or re.search(r'(?m)^\s*versionName\s*=\s*"([^"]+)"', text)
+              code = int(m_code.group(1)) if m_code else 3
+              name = m_name.group(1) if m_name else "1.0.0-alpha03"
+              return code, name
+
+          def bump_version_name(base_version, mode):
+              norm = normalize_version(base_version)
+              m_pre = re.match(r"^(\d+)\.(\d+)\.(\d+)-([a-zA-Z]+)[._-]?(\d+)$", norm)
+              m_core = re.match(r"^(\d+)\.(\d+)\.(\d+)", norm)
+              if not m_core:
+                  raise ValueError(f"Unsupported version format: '{base_version}'")
+              major, minor, patch = int(m_core.group(1)), int(m_core.group(2)), int(m_core.group(3))
+
+              if mode == "major":
+                  return f"{major + 1}.0.0"
+              if mode == "minor":
+                  return f"{major}.{minor + 1}.0"
+              if mode == "patch":
+                  if m_pre:
+                      return f"{major}.{minor}.{patch}"
+                  return f"{major}.{minor}.{patch + 1}"
+              # Default: alpha / pre-release channel preservation
+              if m_pre:
+                  channel = m_pre.group(4)
+                  raw_num = m_pre.group(5)
+                  width = max(len(raw_num), 2)
+                  next_num = int(raw_num) + 1
+                  return f"{major}.{minor}.{patch}-{channel}{next_num:0{width}d}"
+              return f"{major}.{minor}.{patch + 1}"
+
+          releases = gh_get(f"https://api.github.com/repos/{repo}/releases?per_page=100")
+          tags = gh_get(f"https://api.github.com/repos/{repo}/tags?per_page=100")
+
+          tag_to_sha = {t["name"]: t["commit"]["sha"] for t in tags if t.get("name") and t.get("commit")}
+          published_releases = [r for r in releases if not r.get("draft")]
+
+          def set_output(key, value):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write(f"{key}={value}\n")
+
+          # 1. Prevent duplicate releases from the exact same commit
+          for r in published_releases:
+              r_tag = r.get("tag_name") or ""
+              r_target = r.get("target_commitish") or ""
+              if r_target == sha or tag_to_sha.get(r_tag) == sha:
+                  print(f"Skipping release: commit {sha} already has published release '{r_tag}'.")
+                  set_output("skip_release", "true")
+                  set_output("skip_reason", f"Commit {sha[:7]} already released as {r_tag}")
+                  sys.exit(0)
+
+          committed_code, committed_name = read_committed_defaults()
+
+          known_codes = [committed_code]
+          known_versions = [committed_name]
+          existing_tags = set(tag_to_sha.keys())
+          published_tags = set()
+          highest_published_version = None
+          prev_tag = ""
+
+          for r in published_releases:
+              r_tag = (r.get("tag_name") or "").strip()
+              if r_tag:
+                  existing_tags.add(r_tag)
+                  published_tags.add(r_tag)
+                  norm = normalize_version(r_tag)
+                  if norm:
+                      known_versions.append(norm)
+                      if highest_published_version is None or compare_versions(norm, highest_published_version) > 0:
+                          highest_published_version = norm
+                          prev_tag = r_tag
+              code = extract_version_code(r_tag, r.get("name"), r.get("body"))
+              if code is None:
+                  for asset in r.get("assets", []):
+                      if (asset.get("name") or "").lower() == "output-metadata.json":
+                          url = asset.get("browser_download_url")
+                          if url:
+                              try:
+                                  meta = gh_get(url)
+                                  elems = meta.get("elements") or []
+                                  if elems and elems[0].get("versionCode"):
+                                      code = int(elems[0]["versionCode"])
+                              except Exception:
+                                  pass
+              if code is not None and code > 0:
+                  known_codes.append(code)
+
+          orphaned_higher_tags = 0
+          for t_name in tag_to_sha.keys():
+              existing_tags.add(t_name)
+              norm = normalize_version(t_name)
+              if norm:
+                  known_versions.append(norm)
+                  if (
+                      t_name not in published_tags
+                      and highest_published_version is not None
+                      and compare_versions(norm, highest_published_version) > 0
+                  ):
+                      orphaned_higher_tags += 1
+              m_plus = re.search(r"\+(\d+)(?:\D|$)", t_name)
+              if m_plus and int(m_plus.group(1)) > 0:
+                  known_codes.append(int(m_plus.group(1)))
+
+          highest_version = known_versions[0]
+          for v in known_versions[1:]:
+              if compare_versions(v, highest_version) > 0:
+                  highest_version = v
+
+          next_version_code = max(known_codes) + 1 + orphaned_higher_tags
+
+          if custom_version_name:
+              next_version_name = normalize_version(custom_version_name)
+              if not re.match(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z._-]+)?$", next_version_name):
+                  raise ValueError(f"Invalid custom_version_name: '{custom_version_name}'")
+              if compare_versions(next_version_name, highest_version) <= 0:
+                  raise ValueError(
+                      f"custom_version_name '{next_version_name}' must be strictly greater than '{highest_version}'."
+                  )
+              if f"v{next_version_name}" in existing_tags:
+                  raise ValueError(f"Tag 'v{next_version_name}' already exists.")
+          else:
+              candidate = bump_version_name(highest_version, release_type)
+              while f"v{candidate}" in existing_tags or compare_versions(candidate, highest_version) <= 0:
+                  candidate = bump_version_name(candidate, "alpha" if "-" in candidate else "patch")
+              next_version_name = candidate
+
+          next_tag = f"v{next_version_name}"
+
+          print(f"Committed baseline : {committed_name} (versionCode {committed_code})")
+          print(f"Highest existing   : {highest_version} (max code {max(known_codes)}, orphaned higher tags {orphaned_higher_tags})")
+          print(f"Next release       : {next_tag} (versionName={next_version_name}, versionCode={next_version_code}, prerelease={prerelease})")
+
+          set_output("skip_release", "false")
+          set_output("version_code", str(next_version_code))
+          set_output("version_name", next_version_name)
+          set_output("tag_name", next_tag)
+          set_output("prev_tag", prev_tag)
+          set_output("prerelease", "true" if prerelease else "false")
+          PY
+
+      - name: Exit early if commit already released
+        if: steps.version.outputs.skip_release == 'true'
+        run: |
+          echo "${{ steps.version.outputs.skip_reason }}"
+          echo "No new release will be created."
+
+      - name: Validate required signing secrets
+        if: steps.version.outputs.skip_release != 'true'
+        env:
+          HAS_KEYSTORE_B64: ${{ secrets.NOIR_RELEASE_KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PASSWORD: ${{ secrets.NOIR_RELEASE_STORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.NOIR_RELEASE_KEY_ALIAS != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.NOIR_RELEASE_KEY_PASSWORD != '' }}
+        run: |
+          missing=0
+          for var_name in HAS_KEYSTORE_B64 HAS_STORE_PASSWORD HAS_KEY_ALIAS HAS_KEY_PASSWORD; do
+            if [ "${!var_name}" != "true" ]; then
+              echo "::error::Missing required GitHub Actions secret for ${var_name#HAS_}."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Configure NOIR_RELEASE_KEYSTORE_BASE64, NOIR_RELEASE_STORE_PASSWORD, NOIR_RELEASE_KEY_ALIAS, and NOIR_RELEASE_KEY_PASSWORD in Repository Secrets."
+            exit 1
+          fi
+
+      - name: Setup JDK 21
+        if: steps.version.outputs.skip_release != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Android SDK
+        if: steps.version.outputs.skip_release != 'true'
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK 37 and Build-Tools 36.0.0
+        if: steps.version.outputs.skip_release != 'true'
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "build-tools;36.0.0"
+          AVAILABLE_SDKS="$(sdkmanager --list 2>/dev/null || true)"
+          if printf '%s' "$AVAILABLE_SDKS" | grep -q "platforms;android-37.0"; then
+            sdkmanager "platforms;android-37.0"
+          elif printf '%s' "$AVAILABLE_SDKS" | grep -q "platforms;android-37"; then
+            sdkmanager "platforms;android-37"
+          fi
+
+      - name: Setup Gradle
+        if: steps.version.outputs.skip_release != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-root-directory: android-native
+
+      - name: Make Gradle wrapper executable
+        if: steps.version.outputs.skip_release != 'true'
+        run: chmod +x android-native/gradlew
+
+      - name: Run unit tests
+        if: steps.version.outputs.skip_release != 'true'
+        working-directory: android-native
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Decode release keystore to runner temp
+        if: steps.version.outputs.skip_release != 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.NOIR_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/noir-release.jks"
+          chmod 600 "$RUNNER_TEMP/noir-release.jks"
+          if [ ! -s "$RUNNER_TEMP/noir-release.jks" ]; then
+            echo "::error::Decoded keystore file is empty."
+            exit 1
+          fi
+
+      - name: Build signed release APK
+        if: steps.version.outputs.skip_release != 'true'
+        working-directory: android-native
+        env:
+          NOIR_RELEASE_STORE_FILE: ${{ runner.temp }}/noir-release.jks
+          NOIR_RELEASE_STORE_PASSWORD: ${{ secrets.NOIR_RELEASE_STORE_PASSWORD }}
+          NOIR_RELEASE_KEY_ALIAS: ${{ secrets.NOIR_RELEASE_KEY_ALIAS }}
+          NOIR_RELEASE_KEY_PASSWORD: ${{ secrets.NOIR_RELEASE_KEY_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.event.repository.name }}
+        run: |
+          ./gradlew :app:assembleRelease \
+            -PNOIR_VERSION_CODE="${{ steps.version.outputs.version_code }}" \
+            -PNOIR_VERSION_NAME="${{ steps.version.outputs.version_name }}" \
+            --no-daemon --stacktrace
+
+      - name: Verify APK signature, certificate, and metadata
+        if: steps.version.outputs.skip_release != 'true'
+        id: verify
+        run: |
+          APK_SRC="android-native/app/build/outputs/apk/release/app-release.apk"
+          META_SRC="android-native/app/build/outputs/apk/release/output-metadata.json"
+
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::Signed release APK not found at $APK_SRC"
+            exit 1
+          fi
+          if [ ! -f "$META_SRC" ]; then
+            echo "::error::AGP output-metadata.json not found at $META_SRC"
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/36.0.0"
+          if [ ! -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
+          fi
+
+          APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+          AAPT2="$BUILD_TOOLS_DIR/aapt2"
+
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_SRC")"
+          echo "$VERIFY_OUT"
+
+          if ! printf '%s' "$VERIFY_OUT" | grep -qi "$EXPECTED_SIGNING_CERT_SHA256"; then
+            echo "::error::APK signing certificate does not match expected NOIR release certificate ($EXPECTED_SIGNING_CERT_SHA256)."
+            exit 1
+          fi
+
+          BADGING="$("$AAPT2" dump badging "$APK_SRC" | head -n 1)"
+          echo "Badging: $BADGING"
+          echo "$BADGING" | grep -q "name='$ANDROID_PACKAGE_ID'"
+          echo "$BADGING" | grep -q "versionCode='${{ steps.version.outputs.version_code }}'"
+          echo "$BADGING" | grep -q "versionName='${{ steps.version.outputs.version_name }}'"
+
+          STAGING_DIR="$RUNNER_TEMP/noir-release-assets"
+          mkdir -p "$STAGING_DIR"
+          APK_FILENAME="noir-v${{ steps.version.outputs.version_name }}-universal-release.apk"
+          cp "$APK_SRC" "$STAGING_DIR/$APK_FILENAME"
+          cp "$META_SRC" "$STAGING_DIR/output-metadata.json"
+
+          (cd "$STAGING_DIR" && sha256sum "$APK_FILENAME" > "${APK_FILENAME}.sha256")
+          APK_SHA256="$(awk '{print $1}' "$STAGING_DIR/${APK_FILENAME}.sha256")"
+
+          echo "staging_dir=$STAGING_DIR" >> "$GITHUB_OUTPUT"
+          echo "apk_filename=$APK_FILENAME" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        if: steps.version.outputs.skip_release != 'true'
+        run: |
+          PREV_TAG="${{ steps.version.outputs.prev_tag }}"
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.version.outputs.version_code }}"
+          APK_FILENAME="${{ steps.verify.outputs.apk_filename }}"
+          APK_SHA256="${{ steps.verify.outputs.apk_sha256 }}"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+
+          CHANGES=""
+          if [ -n "$PREV_TAG" ] && git rev-parse --verify "${PREV_TAG}^{commit}" >/dev/null 2>&1; then
+            if git merge-base --is-ancestor "${PREV_TAG}^{commit}" HEAD; then
+              CHANGES="$(git log "${PREV_TAG}..HEAD" --pretty=format:"- %s (%h)" -n 30 -- android-native/ || true)"
+            fi
+          fi
+          if [ -z "$CHANGES" ]; then
+            CHANGES="$(git log -n 10 --pretty=format:"- %s (%h)" -- android-native/ || true)"
+          fi
+          if [ -z "$CHANGES" ]; then
+            CHANGES="- Automated Android release build from commit ${SHORT_SHA}."
+          fi
+
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          # NOIR Android v${VERSION_NAME}
+
+          Automated signed release of **NOIR** (\`${ANDROID_PACKAGE_ID}\`) built and verified by GitHub Actions.
+
+          ## What's Changed
+          ${CHANGES}
+
+          ## Release Verification & Metadata
+          - Package ID: \`${ANDROID_PACKAGE_ID}\`
+          - versionName: ${VERSION_NAME}
+          - versionCode: ${VERSION_CODE}
+          - Commit: \`${GITHUB_SHA}\`
+          - APK File: \`${APK_FILENAME}\`
+          - SHA-256: ${APK_SHA256}
+          - Signing Certificate SHA-256: \`9E:88:79:F8:34:E7:0C:D7:B9:60:D4:07:67:B2:A2:D8:26:C5:C1:31:D9:C8:55:30:54:BE:55:54:A6:C1:1F:0F\`
+          EOF
+
+      - name: Publish GitHub Release
+        if: steps.version.outputs.skip_release != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag_name }}"
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          PRERELEASE="${{ steps.version.outputs.prerelease }}"
+          STAGING_DIR="${{ steps.verify.outputs.staging_dir }}"
+          APK_FILENAME="${{ steps.verify.outputs.apk_filename }}"
+
+          # Create as draft first and upload all assets before publishing so the app never sees a partial release
+          gh release create "$TAG" \
+            "$STAGING_DIR/$APK_FILENAME" \
+            "$STAGING_DIR/${APK_FILENAME}.sha256" \
+            "$STAGING_DIR/output-metadata.json" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "NOIR v${VERSION_NAME}" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+
+          RELEASE_ID="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq ".[] | select(.tag_name==\"$TAG\" and .draft==true) | .id" | head -n 1)"
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::Created draft release for $TAG could not be located."
+            exit 1
+          fi
+
+          if [ "$PRERELEASE" = "true" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+              -F draft=false \
+              -F prerelease=true
+          else
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+              -F draft=false \
+              -F prerelease=false \
+              -f make_latest=true
+          fi
+
+      - name: Clean up incomplete draft release on failure
+        if: failure() && steps.version.outputs.skip_release != 'true' && steps.version.outputs.tag_name != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag_name }}"
+          DRAFT_IDS="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq ".[] | select(.tag_name==\"$TAG\" and .draft==true) | .id" || true)"
+          for id in $DRAFT_IDS; do
+            echo "Deleting incomplete draft release ID $id for $TAG"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" || true
+          done
+
+      - name: Scrub temporary signing keystore and assets
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/noir-release.jks"
+          rm -rf "$RUNNER_TEMP/noir-release-assets"
+          rm -f "$RUNNER_TEMP/release-notes.md"
