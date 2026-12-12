@@ -1,10 +1,23 @@
 package com.tejasjain.noir.ui.player
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,28 +48,35 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,7 +92,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -83,16 +106,25 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.tejasjain.noir.core.designsystem.AudioSpectrumVisualizer
+import com.tejasjain.noir.core.designsystem.BeatReactiveAuroraBackdrop
+import com.tejasjain.noir.core.designsystem.HeartBurstButton
 import com.tejasjain.noir.core.designsystem.LocalNoirColors
 import com.tejasjain.noir.core.designsystem.NoirArtwork
 import com.tejasjain.noir.core.designsystem.NoirEqualizerIndicator
 import com.tejasjain.noir.core.designsystem.NoirPalette
 import com.tejasjain.noir.core.designsystem.NoirSegmentedControl
 import com.tejasjain.noir.core.designsystem.NoirSegmentedItem
+import com.tejasjain.noir.core.designsystem.SquigglySlider
+import com.tejasjain.noir.core.designsystem.noirBouncyPress
+import com.tejasjain.noir.core.util.ArtworkColorExtractor
+import com.tejasjain.noir.core.util.ArtworkPalette
 import com.tejasjain.noir.core.util.TimeFormatter
 import com.tejasjain.noir.domain.model.Song
+import com.tejasjain.noir.playback.AudioPipelineInfo
 import com.tejasjain.noir.playback.PlaybackState
 import com.tejasjain.noir.playback.RepeatMode
+import com.tejasjain.noir.ui.lyrics.EchoLyricLineRow
 import com.tejasjain.noir.ui.lyrics.LyricsUiState
 import com.tejasjain.noir.ui.lyrics.LyricsViewModel
 import kotlin.math.abs
@@ -110,19 +142,49 @@ fun NowPlayingScreen(
     onOpenLyrics: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    onOpenAudioLab: () -> Unit = {},
+    onOpenSongDna: (Song) -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
     lyricsViewModel: LyricsViewModel = hiltViewModel()
 ) {
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
+    val beat by viewModel.beatSnapshot.collectAsStateWithLifecycle()
+    val pipeline by viewModel.pipelineInfo.collectAsStateWithLifecycle()
+    val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val downloadedIds by viewModel.downloadedIds.collectAsStateWithLifecycle()
+    val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
+    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val isLiked by viewModel.isCurrentSongLiked.collectAsStateWithLifecycle()
     val autoplayEnabled by viewModel.autoplayEnabled.collectAsStateWithLifecycle()
     val lyricsState by lyricsViewModel.uiState.collectAsStateWithLifecycle()
     val noirColors = LocalNoirColors.current
+    val context = LocalContext.current
     val song = state.currentSong
 
     var selectedTab by rememberSaveable { mutableStateOf(NowPlayingTab.SONG) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(0f) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var palette by remember {
+        mutableStateOf(
+            ArtworkPalette(
+                primary = Color(0xFFFF1E42),
+                secondary = Color(0xFF7E1228),
+                ambient = Color(0xFF280812)
+            )
+        )
+    }
+
+    LaunchedEffect(song?.artworkUri) {
+        palette = ArtworkColorExtractor.extractPalette(song?.artworkUri)
+    }
+
+    LaunchedEffect(actionMessage) {
+        if (actionMessage != null) {
+            kotlinx.coroutines.delay(3_200L)
+            viewModel.clearActionMessage()
+        }
+    }
 
     val durationFloat = state.durationMs.coerceAtLeast(1L).toFloat()
     val sliderPos = if (isScrubbing) scrubValue else state.positionMs.toFloat().coerceIn(0f, durationFloat)
@@ -133,17 +195,37 @@ fun NowPlayingScreen(
         viewModel.setPlaybackSpeed(speeds[nextIdx])
     }
 
+    val spinTransition = rememberInfiniteTransition(label = "vinylSpin")
+    val spinAngle by spinTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), AnimRepeatMode.Restart),
+        label = "spin"
+    )
+    val artworkPulse by animateFloatAsState(
+        targetValue = if (state.isPlaying && prefs.beatReactiveLighting) 1f + beat.beatPulse * 0.035f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "artPulse"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF09090D))
     ) {
+        BeatReactiveAuroraBackdrop(
+            palette = palette,
+            beat = beat,
+            isPlaying = state.isPlaying,
+            enabled = prefs.beatReactiveLighting
+        )
+
         // Blurred Ambient Artwork Backdrop
         if (song?.artworkUri != null) {
             val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(72.dp)
+                Modifier.blur(72.dp).alpha(0.38f)
             } else {
-                Modifier.alpha(0.32f)
+                Modifier.alpha(0.24f)
             }
             AsyncImage(
                 model = song.artworkUri,
@@ -162,9 +244,9 @@ fun NowPlayingScreen(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x88140C10),
-                            Color(0xBA09090D),
-                            Color(0xF208080C)
+                            Color(0x77140C10),
+                            Color(0xAD09090D),
+                            Color(0xEC08080C)
                         )
                     )
                 )
@@ -216,6 +298,8 @@ fun NowPlayingScreen(
                 lyricsState = lyricsState,
                 sliderPos = sliderPos,
                 durationFloat = durationFloat,
+                squigglyEnabled = prefs.squigglySliderEnabled,
+                accentColor = noirColors.echoAccent,
                 onScrubChange = {
                     isScrubbing = true
                     scrubValue = it
@@ -290,6 +374,30 @@ fun NowPlayingScreen(
                 }
             }
 
+            AnimatedVisibility(
+                visible = !actionMessage.isNullOrBlank(),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Surface(
+                    onClick = viewModel::clearActionMessage,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 2.dp),
+                    shape = CircleShape,
+                    color = noirColors.echoAccentSoft,
+                    border = BorderStroke(1.dp, noirColors.echoAccentBorder)
+                ) {
+                    Text(
+                        text = actionMessage.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
             if (selectedTab == NowPlayingTab.SONG) {
                 BoxWithConstraints(modifier = Modifier.weight(1f)) {
                     val artworkSize = (maxWidth - 64.dp).coerceIn(220.dp, 350.dp)
@@ -299,56 +407,102 @@ fun NowPlayingScreen(
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        // Hero Artwork Card
-                        Box(
-                            modifier = Modifier
-                                .size(artworkSize)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(Color(0x14FFFFFF))
-                                .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(26.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.4f),
-                                modifier = Modifier.size(72.dp)
-                            )
-                            if (!song.artworkUri.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = song.artworkUri,
-                                    contentDescription = song.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-
-                            Surface(
+                        if (prefs.hidePlayerThumbnail) {
+                            // Lyric-First Minimalist Stage
+                            SyncedLyricsStage(
+                                lyricsState = lyricsState,
+                                onSeekMs = lyricsViewModel::seekToMs,
+                                onRetry = lyricsViewModel::retry,
+                                accentColor = noirColors.echoAccent,
                                 modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(12.dp),
-                                shape = CircleShape,
-                                color = Color(0xAD08080C),
-                                border = BorderStroke(1.dp, Color(0x24FFFFFF))
+                                    .fillMaxWidth()
+                                    .height(artworkSize)
+                            )
+                        } else {
+                            // Hero Artwork Card (Square or Vinyl Circular + Beat Pulse)
+                            val artShape = if (prefs.cropCircularArtwork) CircleShape else RoundedCornerShape(26.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(artworkSize)
+                                    .graphicsLayer {
+                                        scaleX = artworkPulse
+                                        scaleY = artworkPulse
+                                        if (prefs.cropCircularArtwork && state.isPlaying) {
+                                            rotationZ = spinAngle
+                                        }
+                                    }
+                                    .clip(artShape)
+                                    .background(Color(0x14FFFFFF))
+                                    .border(1.dp, Color(0x28FFFFFF), artShape),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    NoirEqualizerIndicator(
-                                        isPlaying = state.isPlaying,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = if (state.isPlaying) "NOW PLAYING" else "PAUSED",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
-                                        color = Color.White
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(72.dp)
+                                )
+                                if (!song.artworkUri.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = song.artworkUri,
+                                        contentDescription = song.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
                                 }
+
+                                if (prefs.cropCircularArtwork) {
+                                    // Vinyl center spindle dot
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xEE09090D))
+                                            .border(2.dp, Color(0x66FFFFFF), CircleShape)
+                                    )
+                                } else {
+                                    Surface(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(12.dp),
+                                        shape = CircleShape,
+                                        color = Color(0xAD08080C),
+                                        border = BorderStroke(1.dp, Color(0x24FFFFFF))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            NoirEqualizerIndicator(
+                                                isPlaying = state.isPlaying,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = if (state.isPlaying) "NOW PLAYING" else "PAUSED",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
                             }
+                        }
+
+                        // Live Beat Spectrum Visualizer
+                        if (prefs.canvasVisualsEnabled && beat.spectrumBars.isNotEmpty()) {
+                            AudioSpectrumVisualizer(
+                                bars = beat.spectrumBars,
+                                primaryColor = palette.primary,
+                                secondaryColor = noirColors.echoAccent,
+                                mirrored = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 520.dp)
+                                    .height(26.dp)
+                            )
                         }
 
                         // Title, Artist & Squircle Action Buttons
@@ -380,7 +534,10 @@ fun NowPlayingScreen(
 
                             Spacer(modifier = Modifier.width(10.dp))
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Surface(
                                     onClick = onOpenQueue,
                                     shape = RoundedCornerShape(14.dp),
@@ -399,20 +556,19 @@ fun NowPlayingScreen(
                                 }
 
                                 Surface(
-                                    onClick = viewModel::toggleLikeCurrent,
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (isLiked) Color.White else Color(0x1FFFFFFF),
                                     border = BorderStroke(1.dp, Color(0x24FFFFFF)),
-                                    contentColor = if (isLiked) noirColors.echoAccent else Color.White,
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                            contentDescription = if (isLiked) "Unlike" else "Like",
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                    HeartBurstButton(
+                                        isLiked = isLiked,
+                                        onToggle = viewModel::toggleLikeCurrent,
+                                        accentColor = noirColors.echoAccent,
+                                        inactiveTint = Color.White,
+                                        iconSize = 18.dp,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                             }
                         }
@@ -425,18 +581,22 @@ fun NowPlayingScreen(
                             )
                         }
 
-                        // Scrubber + Audio Quality Pill + Sculptural Transport
+                        // Squiggly Scrubber + Live Audio Telemetry Pill + Sculptural Transport
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 520.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             PlayerScrubberWithBadge(
                                 sliderPos = sliderPos,
                                 durationFloat = durationFloat,
                                 durationMs = state.durationMs,
                                 playbackSpeed = state.playbackSpeed,
+                                isPlaying = state.isPlaying,
+                                squigglyEnabled = prefs.squigglySliderEnabled,
+                                accentColor = noirColors.echoAccent,
+                                pipeline = pipeline,
                                 isStreaming = song.isStreaming,
                                 onScrubChange = {
                                     isScrubbing = true
@@ -446,7 +606,7 @@ fun NowPlayingScreen(
                                     viewModel.seekTo(scrubValue.toLong())
                                     isScrubbing = false
                                 },
-                                onCycleSpeed = cycleSpeed
+                                onOpenAudioLab = onOpenAudioLab
                             )
 
                             SculpturalTransportControls(
@@ -457,6 +617,76 @@ fun NowPlayingScreen(
                                 onNext = viewModel::skipToNext,
                                 onCycleRepeat = viewModel::cycleRepeatMode
                             )
+
+                            // Echo-Music Quick Action Capsule Strip
+                            val isDownloaded = song.id in downloadedIds
+                            val dlProg = downloadProgress[song.id]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                EchoPlayerActionChip(
+                                    icon = Icons.Rounded.GraphicEq,
+                                    label = if (pipeline.isDspProcessing) "Audio Lab • ON" else "Audio Lab",
+                                    highlighted = pipeline.isDspProcessing,
+                                    accentColor = noirColors.echoAccent,
+                                    onClick = onOpenAudioLab
+                                )
+                                EchoPlayerActionChip(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    label = "Song DNA",
+                                    highlighted = false,
+                                    accentColor = noirColors.echoAccent,
+                                    onClick = { onOpenSongDna(song) }
+                                )
+                                if (song.isStreaming) {
+                                    EchoPlayerActionChip(
+                                        icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                        label = when {
+                                            dlProg != null -> "${(dlProg * 100).toInt()}%"
+                                            isDownloaded -> "Offline"
+                                            else -> "Download"
+                                        },
+                                        highlighted = isDownloaded,
+                                        accentColor = noirColors.echoAccent,
+                                        onClick = { viewModel.downloadSong(song) }
+                                    )
+                                }
+                                EchoPlayerActionChip(
+                                    icon = Icons.Rounded.NightsStay,
+                                    label = when {
+                                        state.sleepTimer.pauseAtEndOfTrack -> "Timer: Track End"
+                                        state.sleepTimer.isActive -> "Timer: ${(state.sleepTimer.remainingMs / 60_000L) + 1}m"
+                                        else -> "Sleep Timer"
+                                    },
+                                    highlighted = state.sleepTimer.isActive || state.sleepTimer.pauseAtEndOfTrack,
+                                    accentColor = noirColors.echoAccent,
+                                    onClick = { showSleepTimerDialog = true }
+                                )
+                                EchoPlayerActionChip(
+                                    icon = Icons.Rounded.Share,
+                                    label = "Song.link",
+                                    highlighted = false,
+                                    accentColor = noirColors.echoAccent,
+                                    onClick = { viewModel.resolveAndShareOdesli(context, song) }
+                                )
+                                EchoPlayerActionChip(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    label = "Ringtone",
+                                    highlighted = false,
+                                    accentColor = noirColors.echoAccent,
+                                    onClick = { viewModel.saveAsRingtone(context, song) }
+                                )
+                                EchoPlayerActionChip(
+                                    icon = Icons.Rounded.VisibilityOff,
+                                    label = "Exclude",
+                                    highlighted = false,
+                                    accentColor = noirColors.echoAccent,
+                                    onClick = { viewModel.excludeFromRecommendations(song) }
+                                )
+                            }
 
                             // Bottom Utility Capsule (Autoplay, Queue, Speed)
                             Surface(
@@ -549,6 +779,7 @@ fun NowPlayingScreen(
                         lyricsState = lyricsState,
                         onSeekMs = lyricsViewModel::seekToMs,
                         onRetry = lyricsViewModel::retry,
+                        accentColor = noirColors.echoAccent,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -617,6 +848,10 @@ fun NowPlayingScreen(
                         durationFloat = durationFloat,
                         durationMs = state.durationMs,
                         playbackSpeed = state.playbackSpeed,
+                        isPlaying = state.isPlaying,
+                        squigglyEnabled = prefs.squigglySliderEnabled,
+                        accentColor = noirColors.echoAccent,
+                        pipeline = pipeline,
                         isStreaming = song.isStreaming,
                         onScrubChange = {
                             isScrubbing = true
@@ -626,7 +861,7 @@ fun NowPlayingScreen(
                             viewModel.seekTo(scrubValue.toLong())
                             isScrubbing = false
                         },
-                        onCycleSpeed = cycleSpeed
+                        onOpenAudioLab = onOpenAudioLab
                     )
 
                     SculpturalTransportControls(
@@ -643,6 +878,103 @@ fun NowPlayingScreen(
             }
         }
     }
+
+    if (showSleepTimerDialog) {
+        AlertDialog(
+            onDismissRequest = { showSleepTimerDialog = false },
+            containerColor = noirColors.glassSurfaceStrong,
+            title = { Text("Sleep Timer") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(10, 15, 30, 45, 60).forEach { mins ->
+                        Surface(
+                            onClick = {
+                                viewModel.startSleepTimer(mins)
+                                showSleepTimerDialog = false
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = noirColors.cardElevated,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "$mins minutes",
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            viewModel.startSleepTimerEndOfTrack()
+                            showSleepTimerDialog = false
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = noirColors.cardElevated,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "End of current track",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (state.sleepTimer.isActive || state.sleepTimer.pauseAtEndOfTrack) {
+                    TextButton(
+                        onClick = {
+                            viewModel.cancelSleepTimer()
+                            showSleepTimerDialog = false
+                        }
+                    ) {
+                        Text("Turn Off Timer", color = NoirPalette.DangerRed)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSleepTimerDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EchoPlayerActionChip(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.noirBouncyPress(),
+        shape = CircleShape,
+        color = if (highlighted) accentColor.copy(alpha = 0.24f) else Color(0x16FFFFFF),
+        border = BorderStroke(1.dp, if (highlighted) accentColor else Color(0x22FFFFFF)),
+        contentColor = Color.White
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlighted) accentColor else Color.White,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White
+            )
+        }
+    }
 }
 
 @Composable
@@ -653,6 +985,8 @@ private fun AmbientCinemaContent(
     lyricsState: LyricsUiState,
     sliderPos: Float,
     durationFloat: Float,
+    squigglyEnabled: Boolean,
+    accentColor: Color,
     onScrubChange: (Float) -> Unit,
     onScrubFinished: () -> Unit,
     onSeekMs: (Long) -> Unit,
@@ -776,6 +1110,7 @@ private fun AmbientCinemaContent(
                         lyricsState = lyricsState,
                         onSeekMs = onSeekMs,
                         onRetry = onRetryLyrics,
+                        accentColor = accentColor,
                         largeCinema = true,
                         modifier = Modifier
                             .weight(0.55f)
@@ -820,6 +1155,7 @@ private fun AmbientCinemaContent(
                     lyricsState = lyricsState,
                     onSeekMs = onSeekMs,
                     onRetry = onRetryLyrics,
+                    accentColor = accentColor,
                     largeCinema = true,
                     modifier = Modifier
                         .weight(1f)
@@ -836,16 +1172,14 @@ private fun AmbientCinemaContent(
                     .align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Slider(
-                    value = sliderPos,
-                    onValueChange = onScrubChange,
+                SquigglySlider(
+                    value = (sliderPos / durationFloat).coerceIn(0f, 1f),
+                    onValueChange = { frac -> onScrubChange(frac * durationFloat) },
                     onValueChangeFinished = onScrubFinished,
-                    valueRange = 0f..durationFloat,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color(0x38FFFFFF)
-                    )
+                    isPlaying = state.isPlaying,
+                    squigglyEnabled = squigglyEnabled,
+                    activeColor = Color.White,
+                    inactiveColor = Color(0x38FFFFFF)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -881,6 +1215,7 @@ private fun SyncedLyricsStage(
     lyricsState: LyricsUiState,
     onSeekMs: (Long) -> Unit,
     onRetry: () -> Unit,
+    accentColor: Color,
     modifier: Modifier = Modifier,
     largeCinema: Boolean = false
 ) {
@@ -908,7 +1243,7 @@ private fun SyncedLyricsStage(
             }
             lyricsState.lyrics?.isInstrumental == true -> {
                 Text(
-                    text = "Instrumental",
+                    text = "Instrumental ♪",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White.copy(alpha = 0.7f)
                 )
@@ -923,24 +1258,17 @@ private fun SyncedLyricsStage(
                 ) {
                     itemsIndexed(lines, key = { idx, line -> "${idx}_${line.timestampMs}" }) { index, line ->
                         val isActive = index == lyricsState.activeLineIndex
-                        Text(
-                            text = line.text.ifBlank { "♪" },
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontSize = when {
-                                    largeCinema && isActive -> 27.sp
-                                    largeCinema -> 20.sp
-                                    isActive -> 23.sp
-                                    else -> 18.sp
-                                },
-                                lineHeight = if (isActive) 34.sp else 26.sp,
-                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium
-                            ),
-                            color = if (isActive) Color.White else Color.White.copy(alpha = 0.42f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSeekMs(line.timestampMs) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        val dist = if (lyricsState.activeLineIndex >= 0) abs(index - lyricsState.activeLineIndex) else 0
+                        EchoLyricLineRow(
+                            line = line,
+                            translation = lyricsState.translatedLines.getOrNull(index),
+                            isActive = isActive,
+                            distanceFromActive = dist,
+                            positionMs = lyricsState.positionMs,
+                            style = lyricsState.animationStyle,
+                            fontScale = if (largeCinema) lyricsState.fontScale * 1.1f else lyricsState.fontScale,
+                            accentColor = accentColor,
+                            onClick = { onSeekMs(line.timestampMs) }
                         )
                     }
                 }
@@ -986,7 +1314,7 @@ private fun SyncedLyricsStage(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Text("Retry LRCLIB", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                            Text("Retry Lyrics", style = MaterialTheme.typography.labelMedium, color = Color.White)
                         }
                     }
                 }
@@ -1098,7 +1426,7 @@ private fun InlineLyricsPreviewCard(
                 }
                 else -> {
                     Text(
-                        text = "Tap to open lyrics or retry LRCLIB lookup.",
+                        text = "Tap to open lyrics or retry multi-provider lookup.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.65f),
                         modifier = Modifier.clickable(onClick = onRetry)
@@ -1115,22 +1443,24 @@ private fun PlayerScrubberWithBadge(
     durationFloat: Float,
     durationMs: Long,
     playbackSpeed: Float,
+    isPlaying: Boolean,
+    squigglyEnabled: Boolean,
+    accentColor: Color,
+    pipeline: AudioPipelineInfo,
     isStreaming: Boolean,
     onScrubChange: (Float) -> Unit,
     onScrubFinished: () -> Unit,
-    onCycleSpeed: () -> Unit
+    onOpenAudioLab: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Slider(
-            value = sliderPos,
-            onValueChange = onScrubChange,
+        SquigglySlider(
+            value = (sliderPos / durationFloat).coerceIn(0f, 1f),
+            onValueChange = { frac -> onScrubChange(frac * durationFloat) },
             onValueChangeFinished = onScrubFinished,
-            valueRange = 0f..durationFloat,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color(0x38FFFFFF)
-            )
+            isPlaying = isPlaying,
+            squigglyEnabled = squigglyEnabled,
+            activeColor = Color.White,
+            inactiveColor = Color(0x38FFFFFF)
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1144,10 +1474,10 @@ private fun PlayerScrubberWithBadge(
             )
 
             Surface(
-                onClick = onCycleSpeed,
+                onClick = onOpenAudioLab,
                 shape = CircleShape,
-                color = Color(0x1FFFFFFF),
-                border = BorderStroke(1.dp, Color(0x24FFFFFF))
+                color = if (pipeline.isDspProcessing) accentColor.copy(alpha = 0.2f) else Color(0x1FFFFFFF),
+                border = BorderStroke(1.dp, if (pipeline.isDspProcessing) accentColor else Color(0x24FFFFFF))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1157,12 +1487,13 @@ private fun PlayerScrubberWithBadge(
                     Icon(
                         imageVector = Icons.Rounded.Tune,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (pipeline.isDspProcessing) accentColor else Color.White,
                         modifier = Modifier.size(11.dp)
                     )
                     Text(
                         text = buildString {
-                            append(if (isStreaming) "320KBPS STREAM" else "HI-FI LOCAL")
+                            append(if (isStreaming) "${pipeline.bitrateKbps}KBPS" else "LOCAL HI-FI")
+                            append(" • ${pipeline.deviceType.label}")
                             if (abs(playbackSpeed - 1.0f) > 0.05f) {
                                 append(" • ${playbackSpeed}x")
                             }
@@ -1211,7 +1542,9 @@ private fun SculpturalTransportControls(
             shape = RoundedCornerShape(18.dp),
             color = Color(0x1AFFFFFF),
             contentColor = Color.White,
-            modifier = Modifier.size(54.dp)
+            modifier = Modifier
+                .size(54.dp)
+                .noirBouncyPress()
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1228,7 +1561,9 @@ private fun SculpturalTransportControls(
             color = Color.White,
             contentColor = Color(0xFF09090D),
             shadowElevation = 10.dp,
-            modifier = Modifier.size(70.dp)
+            modifier = Modifier
+                .size(70.dp)
+                .noirBouncyPress(0.92f)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1244,7 +1579,9 @@ private fun SculpturalTransportControls(
             shape = RoundedCornerShape(18.dp),
             color = Color(0x1AFFFFFF),
             contentColor = Color.White,
-            modifier = Modifier.size(54.dp)
+            modifier = Modifier
+                .size(54.dp)
+                .noirBouncyPress()
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1289,6 +1626,7 @@ private fun PlayerGlassCircleButton(
         contentColor = Color.White,
         modifier = Modifier
             .size(size)
+            .noirBouncyPress()
             .semantics { semanticsContentDescription = contentDescription }
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {

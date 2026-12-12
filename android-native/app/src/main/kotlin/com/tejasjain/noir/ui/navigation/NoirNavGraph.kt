@@ -1,5 +1,12 @@
 package com.tejasjain.noir.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,23 +76,31 @@ import com.tejasjain.noir.core.designsystem.LocalNoirColors
 import com.tejasjain.noir.core.designsystem.NoirCircleButton
 import com.tejasjain.noir.domain.model.Song
 import com.tejasjain.noir.domain.repository.LibraryRepository
+import com.tejasjain.noir.ui.ai.GenerateAiPlaylistDialog
+import com.tejasjain.noir.ui.ai.InterestPickerDialog
 import com.tejasjain.noir.ui.detail.AlbumDetailScreen
 import com.tejasjain.noir.ui.detail.ArtistDetailScreen
+import com.tejasjain.noir.ui.equalizer.AudioLabScreen
 import com.tejasjain.noir.ui.explore.ExploreScreen
 import com.tejasjain.noir.ui.home.HomeScreen
 import com.tejasjain.noir.ui.library.AddToPlaylistDialog
 import com.tejasjain.noir.ui.library.LibraryScreen
 import com.tejasjain.noir.ui.lyrics.LyricsScreen
+import com.tejasjain.noir.ui.musicflow.MusicFlowScreen
 import com.tejasjain.noir.ui.player.NowPlayingScreen
 import com.tejasjain.noir.ui.player.PlayerViewModel
+import com.tejasjain.noir.ui.player.SongDnaSheet
 import com.tejasjain.noir.ui.playlist.PlaylistScreen
 import com.tejasjain.noir.ui.playlist.PlaylistViewModel
 import com.tejasjain.noir.ui.queue.QueueScreen
+import com.tejasjain.noir.ui.recognition.EchoFindSheet
 import com.tejasjain.noir.ui.search.SearchScreen
 import com.tejasjain.noir.ui.settings.SettingsScreen
 import com.tejasjain.noir.ui.splash.SplashScreen
 import com.tejasjain.noir.ui.update.AppUpdateViewModel
 import com.tejasjain.noir.ui.update.NoirUpdateDialog
+import com.tejasjain.noir.ui.wrapped.StatsScreen
+import com.tejasjain.noir.ui.wrapped.WrappedScreen
 import kotlinx.coroutines.launch
 
 private data class TopLevelDestination(
@@ -113,6 +128,7 @@ fun NoirAppShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val playbackState by playerViewModel.playbackState.collectAsStateWithLifecycle()
+    val beatSnapshot by playerViewModel.beatSnapshot.collectAsStateWithLifecycle()
     val playlists by playerViewModel.playlists.collectAsStateWithLifecycle()
     val likedCount by playerViewModel.likedCount.collectAsStateWithLifecycle()
     val isCurrentLiked by playerViewModel.isCurrentSongLiked.collectAsStateWithLifecycle()
@@ -125,6 +141,11 @@ fun NoirAppShell(
     var hasCheckedUpdatesOnLaunch by rememberSaveable { mutableStateOf(false) }
     var pendingPlaylistSong by remember { mutableStateOf<Song?>(null) }
 
+    var showEchoFind by remember { mutableStateOf(false) }
+    var songDnaTarget by remember { mutableStateOf<Song?>(null) }
+    var showAiGenerate by remember { mutableStateOf(false) }
+    var showInterestPicker by remember { mutableStateOf(false) }
+
     LaunchedEffect(showSplash) {
         if (!showSplash && !hasCheckedUpdatesOnLaunch) {
             hasCheckedUpdatesOnLaunch = true
@@ -135,7 +156,9 @@ fun NoirAppShell(
     val hideChrome = showSplash ||
         currentRoute == NoirRoutes.NOW_PLAYING ||
         currentRoute == NoirRoutes.LYRICS ||
-        currentRoute == NoirRoutes.QUEUE
+        currentRoute == NoirRoutes.QUEUE ||
+        currentRoute == NoirRoutes.MUSIC_FLOW ||
+        currentRoute == NoirRoutes.WRAPPED
 
     BoxWithConstraints(
         modifier = Modifier
@@ -174,7 +197,11 @@ fun NoirAppShell(
                 NavHost(
                     navController = navController,
                     startDestination = NoirRoutes.HOME,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    enterTransition = { fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 18 } },
+                    exitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { -it / 24 } },
+                    popEnterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(240)) { -it / 24 } },
+                    popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { it / 18 } }
                 ) {
                     composable(NoirRoutes.HOME) {
                         HomeScreen(
@@ -184,6 +211,12 @@ fun NoirAppShell(
                             onOpenArtist = { artist -> navController.navigate(NoirRoutes.artist(artist)) },
                             onOpenAlbum = { album -> navController.navigate(NoirRoutes.album(album)) },
                             onAddToPlaylist = { pendingPlaylistSong = it },
+                            onOpenMusicFlow = { navController.navigate(NoirRoutes.MUSIC_FLOW) },
+                            onOpenEchoFind = { showEchoFind = true },
+                            onOpenAudioLab = { navController.navigate(NoirRoutes.AUDIO_LAB) },
+                            onOpenStats = { navController.navigate(NoirRoutes.STATS) },
+                            onOpenAiCurator = { showAiGenerate = true },
+                            onOpenInterests = { showInterestPicker = true },
                             bottomContentPadding = bottomContentPadding
                         )
                     }
@@ -204,6 +237,10 @@ fun NoirAppShell(
                             onOpenAlbum = { album -> navController.navigate(NoirRoutes.album(album)) },
                             onOpenPlaylist = { playlistId -> navController.navigate(NoirRoutes.playlist(playlistId)) },
                             onAddToPlaylist = { pendingPlaylistSong = it },
+                            onOpenEchoFind = { showEchoFind = true },
+                            onOpenMusicFlow = { navController.navigate(NoirRoutes.MUSIC_FLOW) },
+                            onOpenAiCurator = { showAiGenerate = true },
+                            onOpenStats = { navController.navigate(NoirRoutes.STATS) },
                             bottomContentPadding = bottomContentPadding
                         )
                     }
@@ -217,6 +254,9 @@ fun NoirAppShell(
                             onOpenRecent = { navController.navigate(NoirRoutes.RECENT) },
                             onOpenExplore = { navigateTopLevel(navController, NoirRoutes.EXPLORE) },
                             onOpenSettings = { navController.navigate(NoirRoutes.SETTINGS) },
+                            onOpenAiCurator = { showAiGenerate = true },
+                            onOpenStats = { navController.navigate(NoirRoutes.STATS) },
+                            onOpenAudioLab = { navController.navigate(NoirRoutes.AUDIO_LAB) },
                             bottomContentPadding = bottomContentPadding
                         )
                     }
@@ -301,7 +341,12 @@ fun NoirAppShell(
                         )
                     }
 
-                    composable(NoirRoutes.NOW_PLAYING) {
+                    composable(
+                        route = NoirRoutes.NOW_PLAYING,
+                        enterTransition = { slideInVertically(tween(320)) { it } + fadeIn(tween(240)) },
+                        exitTransition = { fadeOut(tween(180)) },
+                        popExitTransition = { slideOutVertically(tween(280)) { it } + fadeOut(tween(220)) }
+                    ) {
                         NowPlayingScreen(
                             onBack = { navController.popBackStack() },
                             onOpenQueue = { navController.navigate(NoirRoutes.QUEUE) },
@@ -310,7 +355,9 @@ fun NoirAppShell(
                                 navController.popBackStack()
                                 navController.navigate(NoirRoutes.artist(artist))
                             },
-                            onAddToPlaylist = { pendingPlaylistSong = it }
+                            onAddToPlaylist = { pendingPlaylistSong = it },
+                            onOpenAudioLab = { navController.navigate(NoirRoutes.AUDIO_LAB) },
+                            onOpenSongDna = { songDnaTarget = it }
                         )
                     }
 
@@ -320,7 +367,11 @@ fun NoirAppShell(
                         )
                     }
 
-                    composable(NoirRoutes.LYRICS) {
+                    composable(
+                        route = NoirRoutes.LYRICS,
+                        enterTransition = { slideInVertically(tween(280)) { it / 2 } + fadeIn(tween(220)) },
+                        popExitTransition = { slideOutVertically(tween(240)) { it / 2 } + fadeOut(tween(180)) }
+                    ) {
                         LyricsScreen(
                             onBack = { navController.popBackStack() }
                         )
@@ -330,7 +381,47 @@ fun NoirAppShell(
                         SettingsScreen(
                             onBack = { navController.popBackStack() },
                             onOpenRecent = { navController.navigate(NoirRoutes.RECENT) },
+                            onOpenAudioLab = { navController.navigate(NoirRoutes.AUDIO_LAB) },
+                            onOpenStats = { navController.navigate(NoirRoutes.STATS) },
+                            onOpenInterests = { showInterestPicker = true },
                             bottomContentPadding = bottomContentPadding
+                        )
+                    }
+
+                    composable(NoirRoutes.AUDIO_LAB) {
+                        AudioLabScreen(
+                            onBack = { navController.popBackStack() },
+                            bottomContentPadding = bottomContentPadding
+                        )
+                    }
+
+                    composable(
+                        route = NoirRoutes.MUSIC_FLOW,
+                        enterTransition = { slideInVertically(tween(320)) { it } + fadeIn(tween(240)) },
+                        popExitTransition = { slideOutVertically(tween(280)) { it } + fadeOut(tween(220)) }
+                    ) {
+                        MusicFlowScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenLyrics = { navController.navigate(NoirRoutes.LYRICS) },
+                            onOpenSongDna = { songDnaTarget = it }
+                        )
+                    }
+
+                    composable(NoirRoutes.STATS) {
+                        StatsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenWrapped = { navController.navigate(NoirRoutes.WRAPPED) },
+                            bottomContentPadding = bottomContentPadding
+                        )
+                    }
+
+                    composable(
+                        route = NoirRoutes.WRAPPED,
+                        enterTransition = { slideInVertically(tween(320)) { it } + fadeIn(tween(240)) },
+                        popExitTransition = { slideOutVertically(tween(280)) { it } + fadeOut(tween(220)) }
+                    ) {
+                        WrappedScreen(
+                            onBack = { navController.popBackStack() }
                         )
                     }
                 }
@@ -351,6 +442,7 @@ fun NoirAppShell(
                             isLiked = isCurrentLiked,
                             autoplayEnabled = autoplayEnabled,
                             isCompact = !isWideLayout,
+                            beatBars = beatSnapshot.spectrumBars,
                             onClick = { navController.navigate(NoirRoutes.NOW_PLAYING) },
                             onTogglePlayPause = playerViewModel::togglePlayPause,
                             onPrevious = playerViewModel::skipToPrevious,
@@ -396,6 +488,40 @@ fun NoirAppShell(
                 }
             },
             onDismiss = { pendingPlaylistSong = null }
+        )
+    }
+
+    if (showEchoFind) {
+        EchoFindSheet(
+            onDismiss = { showEchoFind = false },
+            onSearchFallback = { _ ->
+                showEchoFind = false
+                navigateTopLevel(navController, NoirRoutes.SEARCH)
+            }
+        )
+    }
+
+    val activeDnaSong = songDnaTarget
+    if (activeDnaSong != null) {
+        SongDnaSheet(
+            song = activeDnaSong,
+            onDismiss = { songDnaTarget = null }
+        )
+    }
+
+    if (showAiGenerate) {
+        GenerateAiPlaylistDialog(
+            onDismiss = { showAiGenerate = false },
+            onPlaylistCreated = { created ->
+                showAiGenerate = false
+                navController.navigate(NoirRoutes.playlist(created.id))
+            }
+        )
+    }
+
+    if (showInterestPicker) {
+        InterestPickerDialog(
+            onDismiss = { showInterestPicker = false }
         )
     }
 

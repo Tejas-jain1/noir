@@ -1,5 +1,6 @@
 package com.tejasjain.noir.data.repository
 
+import com.tejasjain.noir.data.download.OfflineDownloadManager
 import com.tejasjain.noir.data.mapper.toDomain
 import com.tejasjain.noir.data.mapper.toEntity
 import com.tejasjain.noir.database.dao.LikedSongDao
@@ -26,7 +27,8 @@ class LibraryRepositoryImpl @Inject constructor(
     private val songDao: SongDao,
     private val likedSongDao: LikedSongDao,
     private val playlistDao: PlaylistDao,
-    private val listeningHistoryDao: ListeningHistoryDao
+    private val listeningHistoryDao: ListeningHistoryDao,
+    private val offlineDownloadManager: OfflineDownloadManager
 ) : LibraryRepository {
 
     override fun observeLikedSongs(): Flow<List<Song>> =
@@ -41,6 +43,7 @@ class LibraryRepositoryImpl @Inject constructor(
         } else {
             songDao.upsertSongs(listOf(song.toEntity()))
             likedSongDao.insertLike(LikedSongEntity(songId = song.id))
+            offlineDownloadManager.onSongLiked(song)
         }
     }
 

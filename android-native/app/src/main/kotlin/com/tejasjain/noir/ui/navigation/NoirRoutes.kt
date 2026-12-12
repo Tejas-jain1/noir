@@ -17,6 +17,10 @@ object NoirRoutes {
     const val QUEUE = "queue"
     const val LYRICS = "lyrics"
     const val SETTINGS = "settings"
+    const val AUDIO_LAB = "audio_lab"
+    const val MUSIC_FLOW = "music_flow"
+    const val STATS = "stats"
+    const val WRAPPED = "wrapped"
 
     fun playlist(playlistId: String): String = "playlist/${Uri.encode(playlistId)}"
     fun artist(artistName: String): String = "artist/${Uri.encode(artistName)}"

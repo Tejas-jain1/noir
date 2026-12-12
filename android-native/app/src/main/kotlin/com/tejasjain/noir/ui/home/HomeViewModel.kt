@@ -2,6 +2,7 @@ package com.tejasjain.noir.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tejasjain.noir.data.stats.ListeningStatsRepository
 import com.tejasjain.noir.domain.model.AuthState
 import com.tejasjain.noir.domain.model.ListeningHistoryItem
 import com.tejasjain.noir.domain.model.Song
@@ -9,7 +10,10 @@ import com.tejasjain.noir.domain.repository.AuthRepository
 import com.tejasjain.noir.domain.repository.LibraryRepository
 import com.tejasjain.noir.domain.repository.MusicRepository
 import com.tejasjain.noir.domain.repository.OnlineDiscoveryFeed
+import com.tejasjain.noir.domain.repository.PreferencesRepository
 import com.tejasjain.noir.network.saavn.SaavnArtworkUtils
+import com.tejasjain.noir.network.weather.WeatherMoodInfo
+import com.tejasjain.noir.network.weather.WeatherMoodRepository
 import com.tejasjain.noir.playback.PlaybackState
 import com.tejasjain.noir.playback.PlayerController
 import com.tejasjain.noir.ui.explore.ArtistGroup
@@ -72,7 +76,10 @@ data class HomeUiState(
     val isLoadingDiscovery: Boolean = false,
     val discoveryError: String? = null,
     val isScanning: Boolean = false,
-    val scanMessage: String? = null
+    val scanMessage: String? = null,
+    val weatherMood: WeatherMoodInfo? = null,
+    val tasteMixTracks: List<Song> = emptyList(),
+    val shouldPromptInterests: Boolean = false
 )
 
 @HiltViewModel
@@ -80,7 +87,10 @@ class HomeViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val libraryRepository: LibraryRepository,
     private val authRepository: AuthRepository,
-    private val playerController: PlayerController
+    private val playerController: PlayerController,
+    private val weatherMoodRepository: WeatherMoodRepository,
+    private val statsRepository: ListeningStatsRepository,
+    private val preferencesRepository: PreferencesRepository
 ) : ViewModel() {
 
     private val isScanning = MutableStateFlow(false)
@@ -88,12 +98,20 @@ class HomeViewModel @Inject constructor(
     private val selectedMood = MutableStateFlow(HomeMood.FOR_YOU)
     private val onlineMoodTracks = MutableStateFlow<Map<HomeMood, List<Song>>>(emptyMap())
     private val isMoodLoading = MutableStateFlow(false)
+    private val weatherMood = MutableStateFlow<WeatherMoodInfo?>(null)
+    private val tasteMixTracks = MutableStateFlow<List<Song>>(emptyList())
 
     val playbackState: StateFlow<PlaybackState> = playerController.playbackState
 
     init {
         viewModelScope.launch {
             musicRepository.refreshOnlineDiscovery(forceRefresh = false)
+        }
+        viewModelScope.launch {
+            weatherMoodRepository.fetchWeatherMood().onSuccess { weatherMood.value = it }
+        }
+        viewModelScope.launch {
+            tasteMixTracks.value = runCatching { statsRepository.buildMyTasteMix(limit = 16) }.getOrDefault(emptyList())
         }
     }
 
@@ -104,18 +122,34 @@ class HomeViewModel @Inject constructor(
         val moodLoading: Boolean,
         val scanning: Boolean,
         val scanMsg: String?,
-        val auth: AuthState
+        val auth: AuthState,
+        val weather: WeatherMoodInfo?,
+        val tasteMix: List<Song>,
+        val promptInterests: Boolean
     )
+
+    private val echoExtraFlow = combine(
+        weatherMood,
+        tasteMixTracks,
+        preferencesRepository.preferences
+    ) { weather, tasteMix, prefs ->
+        Triple(weather, tasteMix, !prefs.interestOnboardingCompleted && prefs.favoriteGenres.isEmpty())
+    }
 
     private val auxFlow = combine(
         musicRepository.observeOnlineDiscovery(),
         selectedMood,
         onlineMoodTracks,
         isMoodLoading,
-        combine(isScanning, scanMessage, authRepository.authState) { scanning, msg, auth ->
-            Triple(scanning, msg, auth)
+        combine(isScanning, scanMessage, authRepository.authState, echoExtraFlow) { scanning, msg, auth, extra ->
+            listOf<Any?>(scanning, msg, auth, extra)
         }
-    ) { discovery, mood, moodCache, moodLoading, (scanning, msg, auth) ->
+    ) { discovery, mood, moodCache, moodLoading, tuple ->
+        val scanning = tuple[0] as Boolean
+        val msg = tuple[1] as String?
+        val auth = tuple[2] as AuthState
+        @Suppress("UNCHECKED_CAST")
+        val extra = tuple[3] as Triple<WeatherMoodInfo?, List<Song>, Boolean>
         AuxiliaryState(
             discovery = discovery,
             mood = mood,
@@ -123,7 +157,10 @@ class HomeViewModel @Inject constructor(
             moodLoading = moodLoading,
             scanning = scanning,
             scanMsg = msg,
-            auth = auth
+            auth = auth,
+            weather = extra.first,
+            tasteMix = extra.second,
+            promptInterests = extra.third
         )
     }
 
@@ -211,13 +248,37 @@ class HomeViewModel @Inject constructor(
             isLoadingDiscovery = discovery.isLoading,
             discoveryError = discovery.errorMessage,
             isScanning = aux.scanning,
-            scanMessage = aux.scanMsg
+            scanMessage = aux.scanMsg,
+            weatherMood = aux.weather,
+            tasteMixTracks = aux.tasteMix,
+            shouldPromptInterests = aux.promptInterests
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = HomeUiState()
     )
+
+    fun playWeatherVibe() {
+        val weather = weatherMood.value ?: return
+        viewModelScope.launch {
+            isMoodLoading.value = true
+            musicRepository.searchOnlineMusic(weather.suggestedQuery, maxResults = 16)
+                .onSuccess { tracks ->
+                    val playable = tracks.filter { it.isPlayable }
+                    if (playable.isNotEmpty()) {
+                        playerController.playSong(playable.first(), playable)
+                    }
+                }
+            isMoodLoading.value = false
+        }
+    }
+
+    fun refreshTasteMix() {
+        viewModelScope.launch {
+            tasteMixTracks.value = runCatching { statsRepository.buildMyTasteMix(limit = 16) }.getOrDefault(emptyList())
+        }
+    }
 
     fun selectMood(mood: HomeMood) {
         selectedMood.value = mood

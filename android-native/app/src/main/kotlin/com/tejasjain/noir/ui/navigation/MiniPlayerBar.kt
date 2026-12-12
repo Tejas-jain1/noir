@@ -1,8 +1,12 @@
 package com.tejasjain.noir.ui.navigation
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
@@ -41,19 +44,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.tejasjain.noir.core.designsystem.AudioSpectrumVisualizer
+import com.tejasjain.noir.core.designsystem.HeartBurstButton
 import com.tejasjain.noir.core.designsystem.LocalNoirColors
 import com.tejasjain.noir.core.designsystem.NoirArtwork
 import com.tejasjain.noir.core.designsystem.NoirEqualizerIndicator
 import com.tejasjain.noir.domain.model.Song
 import com.tejasjain.noir.playback.PlaybackState
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun MiniPlayerBar(
@@ -70,10 +80,13 @@ fun MiniPlayerBar(
     onOpenQueue: () -> Unit,
     onOpenLyrics: () -> Unit,
     onAddToPlaylist: (Song) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    beatBars: List<Float> = emptyList()
 ) {
     val song = playbackState.currentSong ?: return
     val noirColors = LocalNoirColors.current
+    val scope = rememberCoroutineScope()
+    val dragOffsetX = remember { Animatable(0f) }
     val progress = if (playbackState.durationMs > 0L) {
         (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -81,9 +94,43 @@ fun MiniPlayerBar(
     }
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val swipeModifier = Modifier
+        .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
+        .pointerInput(song.id) {
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { _, dragAmount ->
+                    scope.launch {
+                        val next = (dragOffsetX.value + dragAmount * 0.65f).coerceIn(-160f, 160f)
+                        dragOffsetX.snapTo(next)
+                    }
+                },
+                onDragEnd = {
+                    val delta = dragOffsetX.value
+                    if (delta < -90f) {
+                        onNext()
+                    } else if (delta > 90f) {
+                        onPrevious()
+                    }
+                    scope.launch {
+                        dragOffsetX.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        )
+                    }
+                },
+                onDragCancel = {
+                    scope.launch { dragOffsetX.animateTo(0f) }
+                }
+            )
+        }
+
     if (isCompact) {
         Surface(
             modifier = modifier
+                .then(swipeModifier)
                 .fillMaxWidth()
                 .widthIn(max = 540.dp)
                 .clickable(onClick = onClick),
@@ -136,13 +183,29 @@ fun MiniPlayerBar(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (playbackState.isPlaying && beatBars.isNotEmpty()) {
+                            AudioSpectrumVisualizer(
+                                bars = beatBars.take(8),
+                                primaryColor = noirColors.echoAccent,
+                                secondaryColor = noirColors.echoAccent.copy(alpha = 0.5f),
+                                modifier = Modifier
+                                    .width(26.dp)
+                                    .height(12.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = song.artist,
                         style = MaterialTheme.typography.bodyMedium,
@@ -152,14 +215,14 @@ fun MiniPlayerBar(
                     )
                 }
 
-                IconButton(onClick = onToggleLike, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isLiked) "Unlike" else "Like",
-                        tint = if (isLiked) noirColors.echoAccent else noirColors.textMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                HeartBurstButton(
+                    isLiked = isLiked,
+                    onToggle = onToggleLike,
+                    accentColor = noirColors.echoAccent,
+                    inactiveTint = noirColors.textMuted,
+                    iconSize = 18.dp,
+                    modifier = Modifier.size(36.dp)
+                )
 
                 // Squircle Play/Pause button matching NOIR web MusicPlayer
                 Surface(
@@ -257,14 +320,14 @@ fun MiniPlayerBar(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = if (isLiked) "Unlike" else "Like",
-                                tint = if (isLiked) noirColors.echoAccent else noirColors.textMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        HeartBurstButton(
+                            isLiked = isLiked,
+                            onToggle = onToggleLike,
+                            accentColor = noirColors.echoAccent,
+                            inactiveTint = noirColors.textMuted,
+                            iconSize = 18.dp,
+                            modifier = Modifier.size(36.dp)
+                        )
                     }
 
                     Row(

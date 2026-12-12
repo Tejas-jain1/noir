@@ -22,10 +22,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +66,10 @@ fun ExploreScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    onOpenEchoFind: () -> Unit = {},
+    onOpenMusicFlow: () -> Unit = {},
+    onOpenAiCurator: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
     bottomContentPadding: Dp = 120.dp,
     viewModel: ExploreViewModel = hiltViewModel()
 ) {
@@ -105,6 +113,35 @@ fun ExploreScreen(
                         onClick = { viewModel.selectTab(item) }
                     )
                 }
+            }
+        }
+
+        item {
+            NoirChipRow {
+                NoirChip(
+                    label = "Echo Find",
+                    selected = false,
+                    leadingIcon = Icons.Rounded.Mic,
+                    onClick = onOpenEchoFind
+                )
+                NoirChip(
+                    label = "Music Flow",
+                    selected = false,
+                    leadingIcon = Icons.Rounded.Whatshot,
+                    onClick = onOpenMusicFlow
+                )
+                NoirChip(
+                    label = "AI Curator",
+                    selected = false,
+                    leadingIcon = Icons.Rounded.AutoAwesome,
+                    onClick = onOpenAiCurator
+                )
+                NoirChip(
+                    label = "Wrapped & Stats",
+                    selected = false,
+                    leadingIcon = Icons.Rounded.BarChart,
+                    onClick = onOpenStats
+                )
             }
         }
 

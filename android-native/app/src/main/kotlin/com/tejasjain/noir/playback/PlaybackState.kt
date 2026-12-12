@@ -19,6 +19,9 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
+    val sleepTimer: SleepTimerState = SleepTimerState(),
+    val isCrossfading: Boolean = false,
     val errorMessage: String? = null
 ) {
     val hasActiveSong: Boolean

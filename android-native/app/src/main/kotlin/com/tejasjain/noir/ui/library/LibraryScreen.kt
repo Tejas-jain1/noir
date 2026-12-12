@@ -28,16 +28,23 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -84,6 +91,9 @@ fun LibraryScreen(
     onOpenRecent: () -> Unit,
     onOpenExplore: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAiCurator: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
+    onOpenAudioLab: () -> Unit = {},
     bottomContentPadding: Dp = 120.dp,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
@@ -128,22 +138,30 @@ fun LibraryScreen(
                     eyebrow = "Your Personal Collection",
                     title = "Library",
                     trailing = {
-                        Button(
-                            onClick = { showCreateDialog = true },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NoirChip(
+                                label = "AI Mix",
+                                selected = false,
+                                leadingIcon = Icons.Rounded.AutoAwesome,
+                                onClick = onOpenAiCurator
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("New Playlist", fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = { showCreateDialog = true },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Playlist", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 )
@@ -195,6 +213,16 @@ fun LibraryScreen(
                         onOpenRecent
                     ),
                     Triple(
+                        "Audio Lab",
+                        Icons.Rounded.GraphicEq to noirColors.echoAccent,
+                        onOpenAudioLab
+                    ),
+                    Triple(
+                        "Stats & Wrapped",
+                        Icons.Rounded.BarChart to MaterialTheme.colorScheme.onBackground,
+                        onOpenStats
+                    ),
+                    Triple(
                         "Audio & Theme",
                         Icons.Rounded.Tune to MaterialTheme.colorScheme.onBackground,
                         onOpenSettings
@@ -206,7 +234,7 @@ fun LibraryScreen(
                     )
                 )
 
-                val pillColumns = if (isTablet) 4 else 2
+                val pillColumns = if (isTablet) 3 else 2
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     pills.chunked(pillColumns).forEach { rowPills ->
                         Row(
@@ -330,6 +358,102 @@ fun LibraryScreen(
                         }
                         repeat(columns - rowItems.size) {
                             Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            if (uiState.chipFilter == LibraryChipFilter.OFFLINE ||
+                (uiState.chipFilter == LibraryChipFilter.ALL && uiState.downloadedSongs.isNotEmpty())
+            ) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DownloadDone,
+                                contentDescription = null,
+                                tint = noirColors.echoAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Offline Vault (${uiState.downloadedSongs.size})",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                        }
+                        Text(
+                            text = formatBytes(uiState.offlineStorageBytes),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = noirColors.textMuted
+                        )
+                    }
+                }
+
+                if (uiState.downloadedSongs.isEmpty()) {
+                    item {
+                        NoirSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No offline tracks downloaded yet. Tap Download in Now Playing or enable Auto-Download on Like in Settings.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = noirColors.textMuted,
+                                modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.downloadedSongs, key = { "dl_${it.songId}" }) { dl ->
+                        NoirSurfaceCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { viewModel.playDownloadedSong(dl, uiState.downloadedSongs) }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                NoirArtwork(
+                                    artworkUri = dl.artworkUri,
+                                    contentDescription = dl.title,
+                                    size = 48.dp,
+                                    cornerRadius = 12.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = dl.title,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${dl.artist} • ${formatBytes(dl.fileSizeBytes)}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = noirColors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.playDownloadedSong(dl, uiState.downloadedSongs) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play offline", modifier = Modifier.size(19.dp))
+                                }
+                                IconButton(
+                                    onClick = { viewModel.deleteOfflineDownload(dl.songId) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove offline", tint = noirColors.textMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -659,4 +783,14 @@ fun AddToPlaylistDialog(
             }
         }
     )
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) {
+        String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+    } else {
+        String.format(java.util.Locale.US, "%.1f MB", mb)
+    }
 }

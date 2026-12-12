@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
@@ -69,6 +70,7 @@ import com.tejasjain.noir.core.designsystem.NoirPalette
 import com.tejasjain.noir.core.designsystem.NoirSurfaceCard
 import com.tejasjain.noir.core.designsystem.NoirTrackRow
 import com.tejasjain.noir.domain.model.Song
+import com.tejasjain.noir.ui.ai.ModifyPlaylistAiDialog
 import com.tejasjain.noir.ui.detail.BlurredHeroBanner
 import com.tejasjain.noir.ui.library.CreatePlaylistDialog
 
@@ -89,6 +91,7 @@ fun PlaylistScreen(
 
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showAiModifyDialog by remember { mutableStateOf(false) }
     var showInsights by rememberSaveable { mutableStateOf(true) }
 
     val isLikedMode = viewModel.playlistId == PlaylistViewModel.SPECIAL_LIKED
@@ -125,6 +128,12 @@ fun PlaylistScreen(
 
                     if (uiState.isEditable) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NoirChip(
+                                label = "AI Enhance",
+                                selected = false,
+                                leadingIcon = Icons.Rounded.AutoAwesome,
+                                onClick = { showAiModifyDialog = true }
+                            )
                             NoirCircleButton(
                                 onClick = { showEditDialog = true },
                                 contentDescription = "Edit playlist",
@@ -468,6 +477,14 @@ fun PlaylistScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+
+    if (showAiModifyDialog) {
+        ModifyPlaylistAiDialog(
+            playlistId = viewModel.playlistId,
+            playlistName = uiState.title,
+            onDismiss = { showAiModifyDialog = false }
         )
     }
 }

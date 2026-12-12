@@ -32,14 +32,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,6 +98,12 @@ fun HomeScreen(
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    onOpenMusicFlow: () -> Unit = {},
+    onOpenEchoFind: () -> Unit = {},
+    onOpenAudioLab: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
+    onOpenAiCurator: () -> Unit = {},
+    onOpenInterests: () -> Unit = {},
     bottomContentPadding: Dp = 120.dp,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
@@ -217,6 +228,101 @@ fun HomeScreen(
                             leadingIcon = if (mood == HomeMood.FOR_YOU) Icons.Rounded.AutoAwesome else null,
                             onClick = { viewModel.selectMood(mood) }
                         )
+                    }
+                }
+            }
+
+            // 3b. Echo-Music Feature Quick-Launch Strip
+            item {
+                NoirChipRow {
+                    NoirChip(
+                        label = "Music Flow",
+                        selected = false,
+                        leadingIcon = Icons.Rounded.Whatshot,
+                        onClick = onOpenMusicFlow
+                    )
+                    NoirChip(
+                        label = "Echo Find",
+                        selected = false,
+                        leadingIcon = Icons.Rounded.Mic,
+                        onClick = onOpenEchoFind
+                    )
+                    NoirChip(
+                        label = "Audio Lab",
+                        selected = false,
+                        leadingIcon = Icons.Rounded.GraphicEq,
+                        onClick = onOpenAudioLab
+                    )
+                    NoirChip(
+                        label = "AI Mix",
+                        selected = false,
+                        leadingIcon = Icons.Rounded.AutoAwesome,
+                        onClick = onOpenAiCurator
+                    )
+                    NoirChip(
+                        label = "Stats & Wrapped",
+                        selected = false,
+                        leadingIcon = Icons.Rounded.BarChart,
+                        onClick = onOpenStats
+                    )
+                    NoirChip(
+                        label = "Taste DNA",
+                        selected = uiState.shouldPromptInterests,
+                        leadingIcon = Icons.Rounded.Tune,
+                        onClick = onOpenInterests
+                    )
+                }
+            }
+
+            // 3c. Live Weather Mood Banner
+            uiState.weatherMood?.let { weather ->
+                item {
+                    NoirSurfaceCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = viewModel::playWeatherVibe,
+                        cornerRadius = 22.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = weather.emoji,
+                                    style = MaterialTheme.typography.headlineMedium
+                                )
+                                Column {
+                                    Text(
+                                        text = "${weather.city} • ${weather.temperatureC.toInt()}°C • ${weather.condition}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = noirColors.echoAccent
+                                    )
+                                    Text(
+                                        text = "Play ${weather.moodTag} Vibe",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Weather Vibe", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -404,6 +510,39 @@ fun HomeScreen(
                             onPlayClick = { viewModel.playSong(slide, (uiState.heroSlides + uiState.trendingTracks).distinctBy { it.id }) },
                             onToggleLike = { viewModel.toggleLike(slide) }
                         )
+                    }
+                }
+            }
+
+            // 4b. Personalized My Taste Mix Shelf
+            if (uiState.tasteMixTracks.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        NoirSectionHeader(
+                            artworkUri = uiState.tasteMixTracks.firstOrNull()?.artworkUri,
+                            eyebrow = "Echo Brain · Tailored For You",
+                            title = "My Taste Mix",
+                            actionLabel = "Refresh Mix",
+                            onAction = viewModel::refreshTasteMix
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(uiState.tasteMixTracks, key = { "taste_${it.id}" }) { song ->
+                                NoirMusicCard(
+                                    song = song,
+                                    isCurrent = playbackState.currentSong?.id == song.id,
+                                    isPlaying = playbackState.isPlaying,
+                                    isLiked = song.id in uiState.likedIds,
+                                    onClick = { viewModel.playSong(song, uiState.tasteMixTracks) },
+                                    onToggleLike = { viewModel.toggleLike(song) },
+                                    onPlayNext = { viewModel.playNext(song) },
+                                    onAddToQueue = { viewModel.addToQueue(song) },
+                                    onAddToPlaylist = { onAddToPlaylist(song) },
+                                    onOpenArtist = { onOpenArtist(song.artist) },
+                                    onOpenAlbum = if (song.album.isNotBlank()) ({ onOpenAlbum(song.album) }) else null,
+                                    modifier = Modifier.width(cardWidth)
+                                )
+                            }
+                        }
                     }
                 }
             }

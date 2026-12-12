@@ -2,8 +2,13 @@ package com.tejasjain.noir.ui.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tejasjain.noir.data.download.OfflineDownloadManager
+import com.tejasjain.noir.database.entity.DownloadedSongEntity
+import com.tejasjain.noir.domain.model.AudioSource
 import com.tejasjain.noir.domain.model.Playlist
+import com.tejasjain.noir.domain.model.Song
 import com.tejasjain.noir.domain.repository.LibraryRepository
+import com.tejasjain.noir.playback.PlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +21,8 @@ import kotlinx.coroutines.launch
 enum class LibraryChipFilter(val label: String) {
     ALL("All Collections"),
     PLAYLISTS("Playlists"),
-    LIKED("Liked Songs")
+    LIKED("Liked Songs"),
+    OFFLINE("Offline Downloads")
 }
 
 enum class LibrarySegmentFilter(val label: String) {
@@ -34,6 +40,8 @@ data class LibraryUiState(
     val playlists: List<Playlist> = emptyList(),
     val likedCount: Int = 0,
     val historyCount: Int = 0,
+    val downloadedSongs: List<DownloadedSongEntity> = emptyList(),
+    val offlineStorageBytes: Long = 0L,
     val chipFilter: LibraryChipFilter = LibraryChipFilter.ALL,
     val segmentFilter: LibrarySegmentFilter = LibrarySegmentFilter.ALL,
     val sortBy: LibrarySort = LibrarySort.RECENT,
@@ -42,7 +50,9 @@ data class LibraryUiState(
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val downloadManager: OfflineDownloadManager,
+    private val playerController: PlayerController
 ) : ViewModel() {
 
     private val chipFilter = MutableStateFlow(LibraryChipFilter.ALL)
@@ -50,14 +60,22 @@ class LibraryViewModel @Inject constructor(
     private val sortBy = MutableStateFlow(LibrarySort.RECENT)
     private val sortAsc = MutableStateFlow(false)
 
+    private val filterFlow = combine(chipFilter, segmentFilter, sortBy, sortAsc) { chip, seg, sort, asc ->
+        listOf(chip, seg, sort, asc)
+    }
+
+    private val downloadsFlow = combine(
+        downloadManager.downloadedSongs,
+        downloadManager.totalStorageBytes
+    ) { list, bytes -> list to bytes }
+
     val uiState: StateFlow<LibraryUiState> = combine(
         libraryRepository.observePlaylists(),
         libraryRepository.observeLikedSongs(),
         libraryRepository.observeListeningHistory(limit = 100),
-        combine(chipFilter, segmentFilter, sortBy, sortAsc) { chip, seg, sort, asc ->
-            listOf(chip, seg, sort, asc)
-        }
-    ) { playlists, liked, history, filterTuple ->
+        downloadsFlow,
+        filterFlow
+    ) { playlists, liked, history, (downloads, bytes), filterTuple ->
         val chip = filterTuple[0] as LibraryChipFilter
         val segment = filterTuple[1] as LibrarySegmentFilter
         val sort = filterTuple[2] as LibrarySort
@@ -79,6 +97,8 @@ class LibraryViewModel @Inject constructor(
             playlists = if (asc) sorted.reversed() else sorted,
             likedCount = liked.size,
             historyCount = history.size,
+            downloadedSongs = downloads,
+            offlineStorageBytes = bytes,
             chipFilter = chip,
             segmentFilter = segment,
             sortBy = sort,
@@ -118,4 +138,27 @@ class LibraryViewModel @Inject constructor(
             libraryRepository.addSongToPlaylist(playlistId, songId)
         }
     }
+
+    fun playDownloadedSong(entity: DownloadedSongEntity, all: List<DownloadedSongEntity>) {
+        val songs = all.map { it.toSong() }
+        val target = entity.toSong()
+        playerController.playSong(target, songs)
+    }
+
+    fun deleteOfflineDownload(songId: String) {
+        viewModelScope.launch {
+            downloadManager.deleteDownload(songId)
+        }
+    }
+
+    private fun DownloadedSongEntity.toSong(): Song = Song(
+        id = songId,
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = durationMs,
+        contentUri = "file://$localFilePath",
+        artworkUri = artworkUri,
+        source = AudioSource.LOCAL_DEVICE
+    )
 }

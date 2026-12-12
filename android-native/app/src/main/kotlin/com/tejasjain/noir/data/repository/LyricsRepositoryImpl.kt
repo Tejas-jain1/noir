@@ -7,6 +7,7 @@ import com.tejasjain.noir.domain.model.Song
 import com.tejasjain.noir.domain.repository.LyricsRepository
 import com.tejasjain.noir.network.lyrics.LrcLibApi
 import com.tejasjain.noir.network.lyrics.LrcParser
+import com.tejasjain.noir.network.lyrics.MultiProviderLyricsApi
 import com.tejasjain.noir.network.saavn.SaavnApi
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -14,6 +15,7 @@ import javax.inject.Singleton
 @Singleton
 class LyricsRepositoryImpl @Inject constructor(
     private val lrcLibApi: LrcLibApi,
+    private val multiProviderLyricsApi: MultiProviderLyricsApi,
     private val saavnApi: SaavnApi,
     private val lyricsCacheDao: LyricsCacheDao
 ) : LyricsRepository {
@@ -24,7 +26,7 @@ class LyricsRepositoryImpl @Inject constructor(
             return@runCatching LyricsDocument(
                 trackId = song.id,
                 source = cached.source,
-                syncedLines = LrcParser.parse(cached.rawLrc),
+                syncedLines = LrcParser.parse(cached.rawLrc, song.durationMs),
                 plainLyrics = cached.plainLyrics,
                 isInstrumental = cached.isInstrumental
             )
@@ -53,9 +55,37 @@ class LyricsRepositoryImpl @Inject constructor(
             return@runCatching LyricsDocument(
                 trackId = song.id,
                 source = "lrclib",
-                syncedLines = LrcParser.parse(remoteLrc.syncedLyrics),
+                syncedLines = LrcParser.parse(remoteLrc.syncedLyrics, song.durationMs),
                 plainLyrics = remoteLrc.plainLyrics,
                 isInstrumental = remoteLrc.instrumental
+            )
+        }
+
+        val waterfall = runCatching {
+            multiProviderLyricsApi.fetchFromWaterfall(
+                title = song.title,
+                artist = song.artist,
+                album = song.album,
+                durationMs = song.durationMs
+            )
+        }.getOrNull()
+
+        if (waterfall != null) {
+            lyricsCacheDao.upsert(
+                LyricsCacheEntity(
+                    trackId = song.id,
+                    source = waterfall.source,
+                    rawLrc = waterfall.syncedLrc,
+                    plainLyrics = waterfall.plainLyrics,
+                    isInstrumental = waterfall.isInstrumental
+                )
+            )
+            return@runCatching LyricsDocument(
+                trackId = song.id,
+                source = waterfall.source,
+                syncedLines = LrcParser.parse(waterfall.syncedLrc, song.durationMs),
+                plainLyrics = waterfall.plainLyrics,
+                isInstrumental = waterfall.isInstrumental
             )
         }
 
